@@ -81,4 +81,17 @@ void main() {
     expect(find.text('Dune'), findsOneWidget);
     expect(find.text('Frank Herbert · Shelf 1 · Sala'), findsOneWidget);
   });
+
+  testWidgets('User can switch visual mode', (tester) async {
+    await tester.pumpWidget(
+      PersonalLibraryApp(repository: InMemoryLibraryRepository()),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Spine'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Modo visual'), findsOneWidget);
+    expect(find.text('Sala'), findsOneWidget);
+  });
 }

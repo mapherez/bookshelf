@@ -23,6 +23,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late Future<LibraryData> _libraryFuture;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  LibraryDisplayMode _displayMode = LibraryDisplayMode.cover;
 
   @override
   void initState() {
@@ -145,6 +146,7 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (context) => BookcaseDetailsScreen(
           repository: widget.repository,
           bookcaseId: bookcase.id,
+          displayMode: _displayMode,
         ),
       ),
     );
@@ -259,6 +261,36 @@ class _HomeScreenState extends State<HomeScreen> {
                   });
                 },
               ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Text(
+                    'Modo visual',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(width: 12),
+                  SegmentedButton<LibraryDisplayMode>(
+                    segments: const [
+                      ButtonSegment(
+                        value: LibraryDisplayMode.cover,
+                        label: Text('Cover'),
+                        icon: Icon(Icons.menu_book),
+                      ),
+                      ButtonSegment(
+                        value: LibraryDisplayMode.spine,
+                        label: Text('Spine'),
+                        icon: Icon(Icons.view_sidebar),
+                      ),
+                    ],
+                    selected: {_displayMode},
+                    onSelectionChanged: (selection) {
+                      setState(() {
+                        _displayMode = selection.first;
+                      });
+                    },
+                  ),
+                ],
+              ),
               const SizedBox(height: 24),
               if (_searchQuery.isNotEmpty)
                 _SearchResultsSection(
@@ -272,6 +304,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   padding: const EdgeInsets.only(bottom: 16),
                   child: _BookcaseCard(
                     bookcase: bookcase,
+                    displayMode: _displayMode,
                     onRename: () => _renameBookcase(bookcase),
                     onDelete: () => _deleteBookcase(bookcase),
                     onOpen: () => _openBookcase(bookcase),
@@ -292,12 +325,14 @@ class _HomeScreenState extends State<HomeScreen> {
 class _BookcaseCard extends StatelessWidget {
   const _BookcaseCard({
     required this.bookcase,
+    required this.displayMode,
     required this.onRename,
     required this.onDelete,
     required this.onOpen,
   });
 
   final Bookcase bookcase;
+  final LibraryDisplayMode displayMode;
   final VoidCallback onRename;
   final VoidCallback onDelete;
   final VoidCallback onOpen;
@@ -359,6 +394,7 @@ class _BookcaseCard extends StatelessWidget {
                   child: _ShelfPreview(
                     shelfIndex: index,
                     shelf: bookcase.shelves[index],
+                    displayMode: displayMode,
                   ),
                 ),
             ],
@@ -394,17 +430,15 @@ class _ShelfPreview extends StatelessWidget {
   const _ShelfPreview({
     required this.shelfIndex,
     required this.shelf,
+    required this.displayMode,
   });
 
   final int shelfIndex;
   final LibraryShelf shelf;
+  final LibraryDisplayMode displayMode;
 
   @override
   Widget build(BuildContext context) {
-    final preview = shelf.books.isEmpty
-        ? 'Sem livros'
-        : shelf.books.map((book) => book.title).join(' · ');
-
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
@@ -412,9 +446,75 @@ class _ShelfPreview extends StatelessWidget {
         color: Colors.brown.shade50,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Text('Shelf ${shelfIndex + 1}: $preview'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Shelf ${shelfIndex + 1}'),
+          const SizedBox(height: 8),
+          if (shelf.books.isEmpty)
+            const Text('Sem livros')
+          else if (displayMode == LibraryDisplayMode.cover)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final book in shelf.books)
+                  Container(
+                    width: 36,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      color: Colors.brown.shade200,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      _bookInitials(book.title),
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+              ],
+            )
+          else
+            Wrap(
+              spacing: 4,
+              runSpacing: 8,
+              children: [
+                for (final book in shelf.books)
+                  Container(
+                    width: 16,
+                    height: 64,
+                    decoration: BoxDecoration(
+                      color: Colors.brown.shade400,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    alignment: Alignment.center,
+                    child: RotatedBox(
+                      quarterTurns: 3,
+                      child: Text(
+                        book.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Colors.white,
+                          fontSize: 8,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
     );
   }
+}
+
+String _bookInitials(String title) {
+  final parts = title.trim().split(RegExp(r'\s+'));
+  return parts.take(2).map((part) => part[0]).join().toUpperCase();
 }
 
 class _SearchResultsSection extends StatelessWidget {

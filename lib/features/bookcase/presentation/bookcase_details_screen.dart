@@ -8,10 +8,12 @@ class BookcaseDetailsScreen extends StatefulWidget {
     super.key,
     required this.repository,
     required this.bookcaseId,
+    required this.displayMode,
   });
 
   final LibraryRepository repository;
   final String bookcaseId;
+  final LibraryDisplayMode displayMode;
 
   @override
   State<BookcaseDetailsScreen> createState() => _BookcaseDetailsScreenState();
@@ -297,6 +299,7 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
                   child: _ShelfCard(
                     shelfNumber: index + 1,
                     shelf: bookcase.shelves[index],
+                    displayMode: widget.displayMode,
                     onAddBook: () => _addBook(bookcase, bookcase.shelves[index]),
                     onDeleteShelf: () =>
                         _deleteShelf(bookcase.shelves[index], index + 1),
@@ -321,6 +324,7 @@ class _ShelfCard extends StatelessWidget {
   const _ShelfCard({
     required this.shelfNumber,
     required this.shelf,
+    required this.displayMode,
     required this.onAddBook,
     required this.onDeleteShelf,
     required this.onEditBook,
@@ -329,6 +333,7 @@ class _ShelfCard extends StatelessWidget {
 
   final int shelfNumber;
   final LibraryShelf shelf;
+  final LibraryDisplayMode displayMode;
   final VoidCallback onAddBook;
   final VoidCallback onDeleteShelf;
   final ValueChanged<Book> onEditBook;
@@ -361,35 +366,13 @@ class _ShelfCard extends StatelessWidget {
               const Text('Sem livros nesta shelf.')
             else
               for (final book in shelf.books)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(book.title),
-                  subtitle: Text(
-                    book.notes == null || book.notes!.isEmpty
-                        ? book.author
-                        : '${book.author} · ${book.notes}',
-                  ),
-                  trailing: PopupMenuButton<_BookMenuAction>(
-                    onSelected: (action) {
-                      switch (action) {
-                        case _BookMenuAction.edit:
-                          onEditBook(book);
-                          break;
-                        case _BookMenuAction.delete:
-                          onDeleteBook(book);
-                          break;
-                      }
-                    },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(
-                        value: _BookMenuAction.edit,
-                        child: Text('Editar'),
-                      ),
-                      PopupMenuItem(
-                        value: _BookMenuAction.delete,
-                        child: Text('Apagar'),
-                      ),
-                    ],
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _BookTile(
+                    book: book,
+                    displayMode: displayMode,
+                    onEdit: () => onEditBook(book),
+                    onDelete: () => onDeleteBook(book),
                   ),
                 ),
             const SizedBox(height: 12),
@@ -403,6 +386,167 @@ class _ShelfCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _BookTile extends StatelessWidget {
+  const _BookTile({
+    required this.book,
+    required this.displayMode,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Book book;
+  final LibraryDisplayMode displayMode;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = book.notes == null || book.notes!.isEmpty
+        ? book.author
+        : '${book.author} · ${book.notes}';
+
+    return switch (displayMode) {
+      LibraryDisplayMode.cover => ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: _BookCoverPlaceholder(title: book.title),
+          title: Text(book.title),
+          subtitle: Text(subtitle),
+          trailing: _BookActions(onEdit: onEdit, onDelete: onDelete),
+        ),
+      LibraryDisplayMode.spine => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _BookSpinePlaceholder(title: book.title),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(book.title, style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 4),
+                    Text(subtitle),
+                  ],
+                ),
+              ),
+            ),
+            _BookActions(onEdit: onEdit, onDelete: onDelete),
+          ],
+        ),
+    };
+  }
+}
+
+class _BookActions extends StatelessWidget {
+  const _BookActions({
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<_BookMenuAction>(
+      onSelected: (action) {
+        switch (action) {
+          case _BookMenuAction.edit:
+            onEdit();
+            break;
+          case _BookMenuAction.delete:
+            onDelete();
+            break;
+        }
+      },
+      itemBuilder: (context) => const [
+        PopupMenuItem(
+          value: _BookMenuAction.edit,
+          child: Text('Editar'),
+        ),
+        PopupMenuItem(
+          value: _BookMenuAction.delete,
+          child: Text('Apagar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _BookCoverPlaceholder extends StatelessWidget {
+  const _BookCoverPlaceholder({
+    required this.title,
+  });
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 44,
+      height: 64,
+      decoration: BoxDecoration(
+        color: Colors.brown.shade200,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      alignment: Alignment.center,
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Text(
+          _initials(title),
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
+          ),
+          textAlign: TextAlign.center,
+        ),
+      ),
+    );
+  }
+}
+
+class _BookSpinePlaceholder extends StatelessWidget {
+  const _BookSpinePlaceholder({
+    required this.title,
+  });
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 28,
+      height: 96,
+      decoration: BoxDecoration(
+        color: Colors.brown.shade400,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      alignment: Alignment.center,
+      child: RotatedBox(
+        quarterTurns: 3,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: Colors.white,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _initials(String title) {
+  final parts = title.trim().split(RegExp(r'\s+'));
+  return parts.take(2).map((part) => part[0]).join().toUpperCase();
 }
 
 class _EmptyBookcaseState extends StatelessWidget {
