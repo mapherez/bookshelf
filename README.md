@@ -1,164 +1,240 @@
-# 📚 Personal Library Manager
+# 📚 Bookshelf
 
-A lightweight, offline-first Flutter app to digitally manage the physical location of books in your home library. Mirrors real-world bookshelves so you always know where each book is.
+Flutter app to manage a personal physical library across Web and mobile, with a local-first architecture and sync-ready data model.
+
+---
+
+## Current Status
+
+The project already includes:
+
+- Bookcase CRUD
+- Shelf add/remove
+- Book add/edit/remove
+- Move books between shelves
+- Global search by title/author
+- Cover/spine display modes
+- Local persistence on Web and native targets
+- Sync metadata and a fake remote sync simulator for architecture validation
+
+The project does **not** yet include:
+
+- Real authentication
+- Real Google Drive / iCloud sync
+- Real cover image import/storage
+- Drag & drop reordering
+
+---
+
+## Platforms
+
+- **Web:** supported and currently the main fast-development target
+- **Android:** supported for testing
+- **iOS:** planned, not actively validated in this environment
+- **Desktop:** not a target product, even if Flutter scaffolding exists
 
 ---
 
 ## Tech Stack
 
-- **Framework:** Flutter (iOS, Android, Web)
+- **Framework:** Flutter
 - **Language:** Dart
-- **Local Storage:** JSON (`books.json`) + local image folder (`/covers`)
-- **Image Compression:** `flutter_image_compress`
-- **Cloud Sync:** Manual sync to Google Drive / iCloud (folder-based, incremental)
-- **IDE:** VS Code + Flutter & Dart extensions
+- **Web local storage:** IndexedDB via `idb_shim`
+- **Native local storage:** local JSON file via `path_provider`
+- **Architecture:** local-first with sync-ready document envelope
 
 ---
 
-## Data Architecture
+## Architecture
 
-All library data is stored in a **single JSON file** (`books.json`) with the following structure:
+### Local-first
+
+The app always works from **local data**.
+
+Cloud is treated as a **sync target**, not as the runtime source of truth.
+
+That means:
+
+- the UI reads local data
+- edits are written locally first
+- sync compares local and remote versions
+- conflicts are detected before overwriting
+
+### Persisted Document
+
+The app no longer stores only raw library data.
+
+It stores a full document envelope:
 
 ```json
 {
-  "bookcases": [
-    {
-      "id": "uuid",
-      "name": "Living Room",
-      "shelves": [
-        {
-          "id": "uuid",
-          "books": [
-            {
-              "id": "uuid",
-              "title": "Book Title",
-              "author": "Author Name",
-              "cover": "covers/uuid.jpg",
-              "notes": "Optional notes"
-            }
-          ]
-        }
-      ]
-    }
-  ]
+  "schemaVersion": 1,
+  "libraryData": {
+    "bookcases": []
+  },
+  "syncMetadata": {
+    "deviceId": "device-123",
+    "lastLocalChangeAt": "2026-03-11T12:00:00.000Z",
+    "lastSuccessfulSyncAt": null,
+    "lastKnownRemoteRevision": null,
+    "syncStatus": "pending",
+    "pendingChanges": 3,
+    "autoSyncEnabled": false
+  }
 }
 ```
 
-Cover images are stored separately in a `/covers` folder as compressed JPGs, referenced by path in the JSON.
+### Entity Metadata
 
-### File Structure
+`Bookcase`, `LibraryShelf` and `Book` include:
 
+- `updatedAt`
+- `lastModifiedBy`
+- `deletedAt`
+
+This enables:
+
+- merge by entity
+- soft delete
+- conflict detection
+- future sync with remote providers
+
+---
+
+## Storage by Platform
+
+### Web
+
+- Data is stored in **IndexedDB**
+- This replaces the earlier lightweight browser storage approach
+- It is more appropriate for a sync-ready Web app
+
+### Native
+
+- Data is stored in a local `books.json` inside the app documents area
+- A `covers/` folder is still part of the planned native storage strategy
+- Real cover storage is not implemented yet
+
+---
+
+## Sync Direction
+
+The intended product direction is:
+
+- user can work offline
+- local data remains the runtime source of truth
+- cloud stores a synchronized copy
+- on startup or sync trigger, local and remote are compared
+- if they differ, the app determines what changed and resolves conflicts
+
+Current implementation status:
+
+- sync metadata exists
+- fake remote provider exists
+- sync simulator exists
+- conflict detection exists at `Bookcase`, `Shelf` and `Book` level
+- conflict resolution currently supports:
+  - keep local
+  - keep remote
+
+Real Google / Apple sync is not implemented yet.
+
+---
+
+## Current Project Structure
+
+```text
+lib/
+  app/
+    app.dart
+  core/
+    models/
+    services/
+  features/
+    home/presentation/
+    bookcase/presentation/
+  main.dart
 ```
-/MyLibrary
-  books.json       ← all library data
-  /covers
-    uuid1.jpg
-    uuid2.jpg
-    ...
-```
+
+Important files:
+
+- `lib/core/models/library_document.dart`
+- `lib/core/models/sync_metadata.dart`
+- `lib/core/services/library_repository.dart`
+- `lib/core/services/web_library_repository.dart`
+- `lib/core/services/file_library_repository.dart`
+- `lib/core/services/sync_engine.dart`
 
 ---
 
-## Image Handling
+## Running the App
 
-When a user adds a book cover:
-1. User selects an image (camera or gallery)
-2. App compresses the image (`maxWidth: 400, quality: 80`) using `flutter_image_compress`
-3. Compressed file is saved to `/covers/<uuid>.jpg`
-4. JSON stores the relative path: `"cover": "covers/uuid.jpg"`
-
-Target size per cover: **20–60KB**. 500 books ≈ ~30MB maximum.
-
----
-
-## Cloud Sync
-
-The app is **stateless by design** — all data lives in the `/MyLibrary` folder.
-
-Sync strategy:
-- Sync the entire `/MyLibrary` folder to Google Drive or iCloud
-- Google Drive and iCloud handle **incremental sync** — only new or changed files are uploaded
-- Restoring on a new device = downloading the folder and pointing the app to it
-- No backend, no account required
-
----
-
-## Core Features
-
-### MVP
-- [x] Bookcase management (create, rename, delete)
-- [x] Shelf management (add, remove, reorder)
-- [x] Book management (add, edit, remove)
-- [x] Drag & drop to rearrange books within and between shelves
-- [x] Cover mode and spine mode display
-- [x] Global search (title, author) with location result
-- [x] Offline-first
-- [x] Manual cloud sync (Google Drive / iCloud)
-
-### Future
-- [ ] Automatic book info fetch (Google Books / OpenLibrary API)
-- [ ] ISBN barcode scanner
-- [ ] Reading status tracking
-- [ ] Library statistics
-- [ ] Visual shelf customization
-- [ ] User profile & export/import
-
----
-
-## Getting Started
-
-### Requirements
-
-- Flutter SDK (latest stable)
-- Android Studio (for Android emulator/SDK only)
-- Xcode (macOS only, for iOS builds)
-- VS Code with **Flutter** and **Dart** extensions
-
-### Setup
+### Install dependencies
 
 ```bash
-# Clone the repo
-git clone <repo-url>
-cd personal-library-manager
-
-# Install dependencies
 flutter pub get
+```
 
-# Check environment
-flutter doctor
+### Run on Chrome
 
-# Run on Chrome (quickest for UI dev)
+```bash
 flutter run -d chrome
+```
 
-# Run on Android emulator
-flutter run -d android
+### Run tests
 
-# Run on iOS simulator (macOS only)
-flutter run -d ios
+```bash
+flutter test
+```
+
+### Run on Android emulator
+
+```bash
+flutter run
+```
+
+If more than one device is available:
+
+```bash
+flutter devices
+flutter run -d <device-id>
 ```
 
 ---
 
-## Development Workflow
+## Current UX Features
 
-| Target | Purpose |
-|---|---|
-| Chrome | Fast UI iteration and hot reload |
-| Android Emulator | Test gestures, drag & drop, real behaviour |
-| iOS Simulator (Mac) | Pre-release testing before App Store submission |
+### Home
 
-Code is **identical across all targets** — only switch machines for iOS testing.
+- View all bookcases
+- Create, rename and soft-delete bookcases
+- Search books globally
+- Switch visual mode between cover/spine
+- View sync state and simulate remote sync scenarios
+
+### Bookcase Details
+
+- Add/remove shelves
+- Add/edit/remove books
+- Move books between shelves
+- See books in cover/spine modes
 
 ---
 
-## Key Packages (suggested)
+## Next Priorities
 
-| Package | Purpose |
-|---|---|
-| `flutter_image_compress` | Compress cover images before saving |
-| `uuid` | Generate unique IDs for bookcases, shelves, books |
-| `path_provider` | Access local file system paths |
-| `image_picker` | Pick images from gallery or camera |
-| `google_sign_in` + `googleapis` | Google Drive sync |
-| `flutter_riverpod` | State management |
-| `reorderables` or similar | Drag & drop shelf reordering |
+Recommended next work items:
+
+1. Improve sync merge granularity and conflict UI
+2. Add realistic remote conflict scenarios
+3. Add real cover image storage for Web + mobile
+4. Add reorder / drag & drop
+5. Add real auth + cloud providers
+
+---
+
+## Notes
+
+- The project is being validated primarily on **Web**
+- Some simulated sync behaviours are intentionally artificial for testing architecture
+- Real cloud sync behaviour will replace the fake remote layer later

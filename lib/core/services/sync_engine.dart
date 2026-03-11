@@ -185,8 +185,18 @@ class SyncEngine {
           baseline == null || localBookcase.updatedAt.isAfter(baseline);
       final remoteChanged =
           baseline == null || remoteBookcase.updatedAt.isAfter(baseline);
+      final mergedBookcase = _mergeBookcase(
+        local: localBookcase,
+        remote: remoteBookcase,
+        baseline: baseline,
+        conflicts: conflicts,
+      );
 
-      if (localChanged && remoteChanged && !_sameBookcase(localBookcase, remoteBookcase)) {
+      if (localChanged &&
+          remoteChanged &&
+          !_sameBookcase(localBookcase, remoteBookcase) &&
+          mergedBookcase.name == localBookcase.name &&
+          mergedBookcase.name == remoteBookcase.name) {
         conflicts.add(
           SyncConflict(
             entityType: 'bookcase',
@@ -196,9 +206,7 @@ class SyncEngine {
         );
       }
 
-      mergedBookcases.add(
-        _pickNewestBookcase(localBookcase, remoteBookcase),
-      );
+      mergedBookcases.add(mergedBookcase);
     }
 
     final mergedData = LibraryData(bookcases: mergedBookcases);
@@ -226,7 +234,12 @@ class SyncEngine {
     );
   }
 
-  Bookcase _pickNewestBookcase(Bookcase local, Bookcase remote) {
+  Bookcase _mergeBookcase({
+    required Bookcase local,
+    required Bookcase remote,
+    required DateTime? baseline,
+    required List<SyncConflict> conflicts,
+  }) {
     final mergedShelves = <LibraryShelf>[];
     final localShelves = {for (final shelf in local.shelves) shelf.id: shelf};
     final remoteShelves = {for (final shelf in remote.shelves) shelf.id: shelf};
@@ -245,14 +258,28 @@ class SyncEngine {
         continue;
       }
 
-      mergedShelves.add(_pickNewestShelf(localShelf, remoteShelf));
+      mergedShelves.add(
+        _mergeShelf(
+          local: localShelf,
+          remote: remoteShelf,
+          baseline: baseline,
+          conflicts: conflicts,
+          bookcaseName: local.name,
+        ),
+      );
     }
 
     final winner = local.updatedAt.isAfter(remote.updatedAt) ? local : remote;
     return winner.copyWith(shelves: mergedShelves);
   }
 
-  LibraryShelf _pickNewestShelf(LibraryShelf local, LibraryShelf remote) {
+  LibraryShelf _mergeShelf({
+    required LibraryShelf local,
+    required LibraryShelf remote,
+    required DateTime? baseline,
+    required List<SyncConflict> conflicts,
+    required String bookcaseName,
+  }) {
     final mergedBooks = <Book>[];
     final localBooks = {for (final book in local.books) book.id: book};
     final remoteBooks = {for (final book in remote.books) book.id: book};
@@ -271,7 +298,38 @@ class SyncEngine {
         continue;
       }
 
-      mergedBooks.add(localBook.updatedAt.isAfter(remoteBook.updatedAt) ? localBook : remoteBook);
+      final localChanged = baseline == null || localBook.updatedAt.isAfter(baseline);
+      final remoteChanged =
+          baseline == null || remoteBook.updatedAt.isAfter(baseline);
+
+      if (localChanged &&
+          remoteChanged &&
+          !_sameBook(localBook, remoteBook)) {
+        conflicts.add(
+          SyncConflict(
+            entityType: 'book',
+            entityId: id,
+            description:
+                'Both local and remote changed "${localBook.title}" in "$bookcaseName".',
+          ),
+        );
+      }
+
+      mergedBooks.add(
+        localBook.updatedAt.isAfter(remoteBook.updatedAt) ? localBook : remoteBook,
+      );
+    }
+
+    final localChanged = baseline == null || local.updatedAt.isAfter(baseline);
+    final remoteChanged = baseline == null || remote.updatedAt.isAfter(baseline);
+    if (localChanged && remoteChanged && !_sameShelf(local, remote)) {
+      conflicts.add(
+        SyncConflict(
+          entityType: 'shelf',
+          entityId: local.id,
+          description: 'Both local and remote changed the same shelf in "$bookcaseName".',
+        ),
+      );
     }
 
     final winner = local.updatedAt.isAfter(remote.updatedAt) ? local : remote;
@@ -279,6 +337,14 @@ class SyncEngine {
   }
 
   bool _sameBookcase(Bookcase left, Bookcase right) {
+    return left.toJson().toString() == right.toJson().toString();
+  }
+
+  bool _sameShelf(LibraryShelf left, LibraryShelf right) {
+    return left.toJson().toString() == right.toJson().toString();
+  }
+
+  bool _sameBook(Book left, Book right) {
     return left.toJson().toString() == right.toJson().toString();
   }
 
@@ -302,6 +368,15 @@ class SyncEngine {
     return 'rev-${DateTime.now().microsecondsSinceEpoch}';
   }
 
+  String _withRemoteSuffix(String name) {
+    const suffix = ' (remote)';
+    if (name.endsWith(suffix)) {
+      return name;
+    }
+
+    return '$name$suffix';
+  }
+
   Future<void> simulateRemoteChange() async {
     final localDocument = await localRepository.loadDocument();
     final currentRemote = await remoteStore.loadRemoteDocument();
@@ -317,7 +392,7 @@ class SyncEngine {
 
     final now = DateTime.now().toUtc();
     final changedBookcase = bookcases.first.copyWith(
-      name: '${bookcases.first.name} (remote)',
+      name: _withRemoteSuffix(bookcases.first.name),
       updatedAt: now,
       lastModifiedBy: 'remote-simulator',
     );

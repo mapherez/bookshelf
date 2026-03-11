@@ -1,260 +1,358 @@
-# Personal Library Manager – Feature Overview
+# Bookshelf – Current Product and Architecture Spec
 
-## Goal
-A simple, offline-first mobile application (iOS & Android) that allows users to digitally manage the physical location of books in their home library.
+## Product Goal
 
-The app mirrors real-world bookshelves so users always know where each book is located.
+Bookshelf is a Flutter app for managing the physical location of books in a personal library.
 
----
+The app mirrors real storage:
 
-## Core Concept
-
-The application represents the user's real-world book storage:
-
-```
-Home
-→ Bookcases (furniture)
-  → Shelves (inside bookcases)
-    → Books (positions on shelves)
+```text
+Bookcases
+  → Shelves
+    → Books
 ```
 
-Each book has a visual and logical location.
+The product target is:
+
+- **Web**
+- **Mobile**
+
+The app must remain **offline-first** while supporting future sync across devices.
 
 ---
 
-## Tech Stack
+## Core Product Principles
 
-- **Framework:** Flutter (iOS, Android, Web)
-- **Local Storage:** JSON (`books.json`) + compressed image folder (`/covers`)
-- **Image Compression:** `flutter_image_compress` (max width 400px, quality 80%)
-- **Cloud Sync:** Manual sync to Google Drive / iCloud (folder-based, incremental)
+### 1. Local-first runtime
 
----
+The app always runs from **local data**.
 
-## Data Architecture
+This is a hard rule:
 
-All library data is stored in a **single JSON file**. Cover images are stored separately as compressed JPGs in a `/covers` folder, referenced by relative path in the JSON.
+- UI reads local state
+- writes happen locally first
+- remote storage is only for synchronization
 
-```
-/MyLibrary
-  books.json
-  /covers
-    <uuid>.jpg
-    <uuid>.jpg
-```
+Cloud is not the live database used by the app at runtime.
 
-The app is **stateless by design** — no data is stored inside the app itself. Everything lives in the `/MyLibrary` folder, making sync and restore straightforward.
+### 2. Offline-first usage
 
----
+Users must be able to:
 
-# Main Features
+- open the app offline
+- browse the library offline
+- create/edit/delete offline
+- sync later when connectivity and login are available
 
-## 1. Bookcase Management
+### 3. Sync as replication, not primary storage
 
-Users can create digital representations of their real bookcases.
+Cloud exists to:
 
-Capabilities:
-- Create a new bookcase
-- Name the bookcase (e.g. "Living Room", "Bedroom", "Office")
-- Choose the number of shelves
-- Edit bookcase name
-- Add or remove shelves
-- Delete bookcases
+- back up user data
+- replicate it across Web and mobile
+- recover state on another device
 
-Each bookcase visually displays its shelves.
+It does **not** replace local persistence.
 
----
+### 4. Guest mode
 
-## 2. Shelf Organization
+Guest mode should allow:
 
-Shelves represent the physical shelves inside a bookcase.
+- full local usage
+- no cloud sync
+- no account requirement
 
-Capabilities:
-- Add shelves
-- Remove shelves
-- Rearrange books inside shelves
-- Move books between shelves
-
-Each shelf displays books in order from left to right.
+Logged-in users get sync capability, but the app remains local-first.
 
 ---
 
-## 3. Book Management
+## Current Implementation State
 
-Users can add books and place them in specific shelf positions.
+Implemented:
 
-Capabilities:
-- Add a book
-- Edit book details
-- Remove a book
-- Move books within a shelf
-- Move books between shelves
-- Move books between bookcases
+- bookcase CRUD
+- shelf add/remove
+- book add/edit/remove
+- move book between shelves
+- global search
+- cover/spine visual modes
+- local persistence on Web and native targets
+- sync metadata model
+- fake remote sync provider
+- basic conflict detection and resolution simulation
 
-Book information includes:
-- Title
-- Author
-- Cover image (compressed on import)
-- Optional notes
+Not implemented yet:
 
----
-
-## 4. Drag and Drop Organization
-
-Books can be visually rearranged to match the physical shelf.
-
-Capabilities:
-- Drag books within the same shelf
-- Drag books to other shelves
-- Drag books to different bookcases
-- Automatic position update on drop
+- login/auth
+- real cloud provider integration
+- real cover image import/storage
+- drag & drop reorder
+- production-grade conflict UI
 
 ---
 
-## 5. Book Visualization
+## Data Model
 
-Books are displayed visually to resemble real shelves.
+### Runtime document
 
-### Cover Mode (Default)
-Books are shown using their front cover as thumbnails.
+The persisted unit is a `LibraryDocument`.
 
-### Spine Mode
-Books are displayed using spine-style thumbnails to simulate a real bookshelf view.
-
-Users can switch between display modes at any time.
-
----
-
-## 6. Library Overview (Home Screen)
-
-The home screen shows all bookcases.
-
-Capabilities:
-- View all bookcases
-- Quick preview of books inside each bookcase
-- Select a bookcase to open it
-- Create new bookcases
-
----
-
-## 7. Global Book Search
-
-Users can search for books across the entire library.
-
-Search fields:
-- Title
-- Author
-
-Search results show the exact location of each book.
-
-Example:
-```
-"Dune" → Shelf 2 → Living Room Bookcase
+```json
+{
+  "schemaVersion": 1,
+  "libraryData": {
+    "bookcases": []
+  },
+  "syncMetadata": {}
+}
 ```
 
----
+### `libraryData`
 
-## 8. Cover Image Handling
+Contains the actual library content:
 
-When a user adds a cover image to a book:
-1. User selects an image from gallery or camera
-2. App automatically compresses the image (`maxWidth: 400px, quality: 80%`)
-3. Compressed file is saved to `/covers/<uuid>.jpg`
-4. JSON stores the relative path: `"cover": "covers/<uuid>.jpg"`
+- `Bookcase`
+- `LibraryShelf`
+- `Book`
 
-Target size per cover: **20–60KB**. 500 books ≈ ~30MB maximum.
+### Entity metadata
 
----
+Each entity includes sync-relevant metadata:
 
-## 9. Cloud Sync
+- `updatedAt`
+- `lastModifiedBy`
+- `deletedAt`
 
-The app syncs the entire `/MyLibrary` folder to Google Drive or iCloud.
+This supports:
 
-Behaviour:
-- Sync is **manual** — triggered by the user
-- Sync is **incremental** — only new or changed files are uploaded
-- Restoring on a new device = download the folder and point the app to it
-- No backend, no account required beyond the user's own cloud storage
+- soft delete
+- merge by entity
+- conflict detection
+- future cross-device sync
 
-Supported providers:
-- Google Drive
-- Apple iCloud
+### `syncMetadata`
 
----
+Current sync metadata includes:
 
-## 10. Offline First
-
-The application works fully without internet.
-
-- All data stored locally in `/MyLibrary`
-- No account required to use the app
-- Cloud sync is optional and manual
-
----
-
-## 11. Settings
-
-Application configuration.
-
-- Display mode (cover / spine)
-- Cloud sync settings (provider, folder path)
-- Library preferences
+- `deviceId`
+- `lastLocalChangeAt`
+- `lastSuccessfulSyncAt`
+- `lastKnownRemoteRevision`
+- `syncStatus`
+- `pendingChanges`
+- `autoSyncEnabled`
+- `accountProvider`
+- `accountId`
+- `conflictDetectedAt`
 
 ---
 
-# Future Enhancements
+## Local Storage Strategy
 
-## Automatic Book Information
-Books can be added automatically using external data sources.
+### Web
 
-- Search by title or ISBN
-- Auto-fetch title, author, and cover image
+Web must use a robust local persistence layer.
 
-Possible integrations:
-- Google Books API
-- OpenLibrary API
+Current approach:
 
----
+- **IndexedDB**
 
-## Barcode / ISBN Scanner
-- Scan ISBN barcode using device camera
-- Auto-fill book information
-- Automatically download and compress cover image
+Reason:
 
----
+- browser storage needs to survive normal Web usage
+- this is more appropriate than lightweight key-value storage for a sync-capable app
 
-## Reading Tracking
-- Mark books as read / reading / unread
-- Track reading status
-- Add personal notes per book
+### Mobile
 
----
+Mobile stores local data persistently on device.
 
-## Library Statistics
-- Total number of books
-- Books per bookcase
-- Books per author
-- Books per genre
+Current approach:
+
+- local JSON document via app documents directory
+
+Planned:
+
+- keep local document storage
+- add real asset storage for covers
 
 ---
 
-## Visual Shelf Customization
-- Shelf styles and themes
-- Background customization
-- Book spacing options
+## Sync Model
+
+### Current direction
+
+When sync is triggered:
+
+1. load local document
+2. load remote document
+3. compare revisions and entity timestamps
+4. merge where possible
+5. detect conflicts
+6. ask user if conflict needs explicit resolution
+7. write resolved result locally
+8. replicate resolved result remotely
+
+### Current implementation
+
+Already present:
+
+- `SyncEngine`
+- fake remote provider
+- sync report model
+- conflict detection
+- keep-local / keep-remote resolution
+
+### Current limitations
+
+Still incomplete for production:
+
+- conflict UI is basic
+- remote provider is fake
+- merge logic needs further hardening
+- no auth/account model yet
 
 ---
 
-## User Profile & Export
-- Export / import full library
-- Manage sync settings
+## Conflict Rules
+
+### Current rules
+
+- local and remote are compared by `updatedAt`
+- entities can be soft-deleted via `deletedAt`
+- if both sides changed the same entity since the last sync, a conflict is reported
+- resolution currently supports:
+  - use local
+  - use remote
+
+### Required future rules
+
+The final system must handle:
+
+- edit vs edit
+- edit vs delete
+- create on both sides
+- nested entity divergence
+- later: reorder conflicts
+
+It must avoid:
+
+- silent overwrite
+- silent data loss
+- corruption from cross-device parallel edits
 
 ---
 
-# Long-Term Vision
+## Current UI Scope
 
-A lightweight personal library system that:
-- Mirrors real book storage
-- Works fully offline
-- Runs on iOS, Android, and Web (Flutter)
-- Stays simple, fast, and dependency-free
+### Home screen
+
+Current scope:
+
+- list bookcases
+- create / rename / delete bookcases
+- search books
+- change visual mode
+- inspect sync state
+- run sync simulator
+
+### Bookcase screen
+
+Current scope:
+
+- list shelves
+- add/remove shelves
+- add/edit/remove books
+- move books between shelves
+- visualize books in cover/spine style
+
+---
+
+## Cover Images
+
+### Current state
+
+Not implemented yet.
+
+### Requirement
+
+Cover storage must work on:
+
+- Web
+- Mobile
+
+This cannot rely on the same storage mechanism for both.
+
+Recommended direction:
+
+- abstract cover storage behind a dedicated service
+- Web: browser-compatible persisted asset storage
+- Mobile: local file storage under a managed covers directory
+
+---
+
+## Authentication
+
+### Current state
+
+Not implemented yet.
+
+### Planned behaviour
+
+Guest:
+
+- local-only usage
+- no sync
+
+Logged-in user:
+
+- local-first usage remains unchanged
+- sync becomes available
+- startup checks local vs remote divergence
+- user is informed if resolution is required
+
+---
+
+## Auto-sync
+
+### Current state
+
+Not implemented yet.
+
+### Planned behaviour
+
+Auto-sync is intended as an optional feature.
+
+Target behaviour:
+
+- app remains local-first
+- sync runs in the background when possible
+- user can still work offline
+- sync should be periodic and/or triggered by lifecycle and change events
+
+This is conceptually closer to background replication than to “save directly to cloud”.
+
+---
+
+## Recommended Next Steps
+
+1. Improve merge/conflict handling at entity level
+2. Improve conflict UX
+3. Add deterministic sync scenarios for testing
+4. Implement cover storage abstraction
+5. Implement real cloud provider integration
+6. Add login and account binding
+7. Add auto-sync settings and behaviour
+
+---
+
+## Non-goals for now
+
+These are intentionally deferred:
+
+- desktop product support
+- production auth
+- production cloud sync
+- production image pipeline
+- drag & drop reorder
+
+The current focus is the correctness of the local-first sync architecture.
