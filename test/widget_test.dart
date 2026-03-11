@@ -44,4 +44,41 @@ void main() {
     expect(find.text('Gerir shelves e começar a organizar livros.'), findsOneWidget);
     expect(find.text('Shelf 1'), findsOneWidget);
   });
+
+  testWidgets('User can add a book inside a shelf', (tester) async {
+    await tester.pumpWidget(
+      PersonalLibraryApp(repository: InMemoryLibraryRepository()),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Sala'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Adicionar livro').first);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).at(0), 'Neuromancer');
+    await tester.enterText(find.byType(TextField).at(1), 'William Gibson');
+    await tester.tap(find.text('Adicionar'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Neuromancer'), findsOneWidget);
+  });
+
+  testWidgets('User can search books from home', (tester) async {
+    await tester.pumpWidget(
+      PersonalLibraryApp(repository: InMemoryLibraryRepository()),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField).first,
+      'dune',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Resultados'), findsOneWidget);
+    expect(find.text('Dune'), findsOneWidget);
+    expect(find.text('Frank Herbert · Shelf 1 · Sala'), findsOneWidget);
+  });
 }

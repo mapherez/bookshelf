@@ -5,6 +5,7 @@ import '../../../core/services/file_library_repository.dart';
 import '../../../core/services/library_repository.dart';
 import '../../../core/services/web_library_repository.dart';
 import '../../bookcase/presentation/bookcase_details_screen.dart';
+import 'book_search_result.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -20,11 +21,19 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   late Future<LibraryData> _libraryFuture;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
 
   @override
   void initState() {
     super.initState();
     _libraryFuture = widget.repository.loadLibrary();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _reloadLibrary() async {
@@ -147,12 +156,47 @@ class _HomeScreenState extends State<HomeScreen> {
     return '$prefix-${DateTime.now().microsecondsSinceEpoch}';
   }
 
+  List<BookSearchResult> _searchBooks(LibraryData libraryData) {
+    final normalizedQuery = _searchQuery.trim().toLowerCase();
+
+    if (normalizedQuery.isEmpty) {
+      return const [];
+    }
+
+    final results = <BookSearchResult>[];
+
+    for (final bookcase in libraryData.bookcases) {
+      for (var shelfIndex = 0; shelfIndex < bookcase.shelves.length; shelfIndex++) {
+        final shelf = bookcase.shelves[shelfIndex];
+
+        for (final book in shelf.books) {
+          final matchesTitle = book.title.toLowerCase().contains(normalizedQuery);
+          final matchesAuthor = book.author.toLowerCase().contains(normalizedQuery);
+
+          if (matchesTitle || matchesAuthor) {
+            results.add(
+              BookSearchResult(
+                bookcase: bookcase,
+                shelf: shelf,
+                shelfIndex: shelfIndex,
+                book: book,
+              ),
+            );
+          }
+        }
+      }
+    }
+
+    return results;
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<LibraryData>(
       future: _libraryFuture,
       builder: (context, snapshot) {
         final libraryData = snapshot.data ?? LibraryData.empty();
+        final searchResults = _searchBooks(libraryData);
         final repository = widget.repository;
         final libraryPathFuture = switch (repository) {
           FileLibraryRepository fileRepository => fileRepository
@@ -192,6 +236,36 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               ),
               const SizedBox(height: 24),
+              TextField(
+                controller: _searchController,
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: 'Pesquisar por título ou autor',
+                  suffixIcon: _searchQuery.isEmpty
+                      ? null
+                      : IconButton(
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() {
+                              _searchQuery = '';
+                            });
+                          },
+                          icon: const Icon(Icons.close),
+                        ),
+                ),
+                onChanged: (value) {
+                  setState(() {
+                    _searchQuery = value;
+                  });
+                },
+              ),
+              const SizedBox(height: 24),
+              if (_searchQuery.isNotEmpty)
+                _SearchResultsSection(
+                  results: searchResults,
+                  onOpenBookcase: (bookcase) => _openBookcase(bookcase),
+                ),
+              if (_searchQuery.isNotEmpty) const SizedBox(height: 24),
               if (libraryData.bookcases.isEmpty) const _EmptyLibraryState(),
               for (final bookcase in libraryData.bookcases)
                 Padding(
@@ -339,6 +413,52 @@ class _ShelfPreview extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
       ),
       child: Text('Shelf ${shelfIndex + 1}: $preview'),
+    );
+  }
+}
+
+class _SearchResultsSection extends StatelessWidget {
+  const _SearchResultsSection({
+    required this.results,
+    required this.onOpenBookcase,
+  });
+
+  final List<BookSearchResult> results;
+  final ValueChanged<Bookcase> onOpenBookcase;
+
+  @override
+  Widget build(BuildContext context) {
+    if (results.isEmpty) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            'Sem resultados para a pesquisa atual.',
+            style: Theme.of(context).textTheme.bodyLarge,
+          ),
+        ),
+      );
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Resultados', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            for (final result in results)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(result.book.title),
+                subtitle: Text('${result.book.author} · ${result.locationLabel}'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => onOpenBookcase(result.bookcase),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -92,12 +92,14 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
     await _saveBookcase(libraryData, updatedBookcase);
   }
 
-  Future<void> _addBook(LibraryShelf shelf) async {
+  Future<void> _addBook(Bookcase sourceBookcase, LibraryShelf shelf) async {
     final result = await showDialog<_BookFormResult>(
       context: context,
-      builder: (context) => const _BookDialog(
+      builder: (context) => _BookDialog(
         title: 'Novo livro',
         actionLabel: 'Adicionar',
+        shelves: sourceBookcase.shelves,
+        initialShelfId: shelf.id,
       ),
     );
 
@@ -106,33 +108,87 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
     }
 
     final libraryData = await widget.repository.loadLibrary();
-    final bookcase = _findBookcase(libraryData);
+    final currentBookcase = _findBookcase(libraryData);
 
-    if (bookcase == null) {
+    if (currentBookcase == null) {
       return;
     }
 
-    final updatedShelves = bookcase.shelves
-        .map(
-          (currentShelf) => currentShelf.id == shelf.id
-              ? currentShelf.copyWith(
-                  books: [
-                    ...currentShelf.books,
-                    Book(
-                      id: _generateId('book'),
-                      title: result.title,
-                      author: result.author,
-                      notes: result.notes,
-                    ),
-                  ],
-                )
-              : currentShelf,
-        )
-        .toList();
+    final newBook = Book(
+      id: _generateId('book'),
+      title: result.title,
+      author: result.author,
+      notes: result.notes,
+    );
+
+    final updatedShelves = currentBookcase.shelves.map((currentShelf) {
+      if (currentShelf.id == result.shelfId) {
+        return currentShelf.copyWith(
+          books: [
+            ...currentShelf.books,
+            newBook,
+          ],
+        );
+      }
+
+      return currentShelf;
+    }).toList();
 
     await _saveBookcase(
       libraryData,
-      bookcase.copyWith(shelves: updatedShelves),
+      currentBookcase.copyWith(shelves: updatedShelves),
+    );
+  }
+
+  Future<void> _editBook(Bookcase bookcase, LibraryShelf shelf, Book book) async {
+    final result = await showDialog<_BookFormResult>(
+      context: context,
+      builder: (context) => _BookDialog(
+        title: 'Editar livro',
+        actionLabel: 'Guardar',
+        shelves: bookcase.shelves,
+        initialShelfId: shelf.id,
+        initialBook: book,
+      ),
+    );
+
+    if (result == null) {
+      return;
+    }
+
+    final libraryData = await widget.repository.loadLibrary();
+    final currentBookcase = _findBookcase(libraryData);
+
+    if (currentBookcase == null) {
+      return;
+    }
+
+    final updatedBook = book.copyWith(
+      title: result.title,
+      author: result.author,
+      notes: result.notes,
+    );
+
+    final updatedShelves = currentBookcase.shelves.map((currentShelf) {
+      final withoutBook = currentShelf.books
+          .where((currentBook) => currentBook.id != book.id)
+          .toList();
+
+      if (currentShelf.id == result.shelfId) {
+        return currentShelf.copyWith(
+          books: [
+            ...withoutBook,
+            updatedBook,
+          ],
+        );
+      }
+
+      return currentShelf.copyWith(books: withoutBook);
+    }).toList();
+
+    await _saveBookcase(
+      libraryData,
+      currentBookcase.copyWith(shelves: updatedShelves),
     );
   }
 
@@ -241,9 +297,14 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
                   child: _ShelfCard(
                     shelfNumber: index + 1,
                     shelf: bookcase.shelves[index],
-                    onAddBook: () => _addBook(bookcase.shelves[index]),
+                    onAddBook: () => _addBook(bookcase, bookcase.shelves[index]),
                     onDeleteShelf: () =>
                         _deleteShelf(bookcase.shelves[index], index + 1),
+                    onEditBook: (book) => _editBook(
+                      bookcase,
+                      bookcase.shelves[index],
+                      book,
+                    ),
                     onDeleteBook: (book) =>
                         _deleteBook(bookcase.shelves[index], book),
                   ),
@@ -262,6 +323,7 @@ class _ShelfCard extends StatelessWidget {
     required this.shelf,
     required this.onAddBook,
     required this.onDeleteShelf,
+    required this.onEditBook,
     required this.onDeleteBook,
   });
 
@@ -269,6 +331,7 @@ class _ShelfCard extends StatelessWidget {
   final LibraryShelf shelf;
   final VoidCallback onAddBook;
   final VoidCallback onDeleteShelf;
+  final ValueChanged<Book> onEditBook;
   final ValueChanged<Book> onDeleteBook;
 
   @override
@@ -301,10 +364,32 @@ class _ShelfCard extends StatelessWidget {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(book.title),
-                  subtitle: Text(book.author),
-                  trailing: IconButton(
-                    onPressed: () => onDeleteBook(book),
-                    icon: const Icon(Icons.close),
+                  subtitle: Text(
+                    book.notes == null || book.notes!.isEmpty
+                        ? book.author
+                        : '${book.author} · ${book.notes}',
+                  ),
+                  trailing: PopupMenuButton<_BookMenuAction>(
+                    onSelected: (action) {
+                      switch (action) {
+                        case _BookMenuAction.edit:
+                          onEditBook(book);
+                          break;
+                        case _BookMenuAction.delete:
+                          onDeleteBook(book);
+                          break;
+                      }
+                    },
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(
+                        value: _BookMenuAction.edit,
+                        child: Text('Editar'),
+                      ),
+                      PopupMenuItem(
+                        value: _BookMenuAction.delete,
+                        child: Text('Apagar'),
+                      ),
+                    ],
                   ),
                 ),
             const SizedBox(height: 12),
@@ -345,10 +430,16 @@ class _BookDialog extends StatefulWidget {
   const _BookDialog({
     required this.title,
     required this.actionLabel,
+    required this.shelves,
+    required this.initialShelfId,
+    this.initialBook,
   });
 
   final String title;
   final String actionLabel;
+  final List<LibraryShelf> shelves;
+  final String initialShelfId;
+  final Book? initialBook;
 
   @override
   State<_BookDialog> createState() => _BookDialogState();
@@ -358,13 +449,15 @@ class _BookDialogState extends State<_BookDialog> {
   late final TextEditingController _titleController;
   late final TextEditingController _authorController;
   late final TextEditingController _notesController;
+  late String _selectedShelfId;
 
   @override
   void initState() {
     super.initState();
-    _titleController = TextEditingController();
-    _authorController = TextEditingController();
-    _notesController = TextEditingController();
+    _titleController = TextEditingController(text: widget.initialBook?.title);
+    _authorController = TextEditingController(text: widget.initialBook?.author);
+    _notesController = TextEditingController(text: widget.initialBook?.notes);
+    _selectedShelfId = widget.initialShelfId;
   }
 
   @override
@@ -398,6 +491,27 @@ class _BookDialogState extends State<_BookDialog> {
               maxLines: 3,
               decoration: const InputDecoration(labelText: 'Notas'),
             ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: _selectedShelfId,
+              decoration: const InputDecoration(labelText: 'Shelf'),
+              items: [
+                for (var index = 0; index < widget.shelves.length; index++)
+                  DropdownMenuItem(
+                    value: widget.shelves[index].id,
+                    child: Text('Shelf ${index + 1}'),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value == null) {
+                  return;
+                }
+
+                setState(() {
+                  _selectedShelfId = value;
+                });
+              },
+            ),
           ],
         ),
       ),
@@ -420,6 +534,7 @@ class _BookDialogState extends State<_BookDialog> {
                 title: title,
                 author: author,
                 notes: _notesController.text.trim(),
+                shelfId: _selectedShelfId,
               ),
             );
           },
@@ -435,9 +550,16 @@ class _BookFormResult {
     required this.title,
     required this.author,
     required this.notes,
+    required this.shelfId,
   });
 
   final String title;
   final String author;
   final String notes;
+  final String shelfId;
+}
+
+enum _BookMenuAction {
+  edit,
+  delete,
 }
