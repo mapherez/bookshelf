@@ -1,19 +1,26 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/models/models.dart';
-import '../../../core/services/local_library_repository.dart';
+import '../../../core/services/file_library_repository.dart';
+import '../../../core/services/library_repository.dart';
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+  HomeScreen({
+    super.key,
+    required this.repository,
+  });
+
+  final LibraryRepository repository;
 
   @override
   Widget build(BuildContext context) {
-    final repository = const LocalLibraryRepository();
-
     return FutureBuilder<LibraryData>(
       future: repository.loadLibrary(),
       builder: (context, snapshot) {
         final libraryData = snapshot.data ?? LibraryData.empty();
+        final libraryPathFuture = repository is FileLibraryRepository
+            ? (repository as FileLibraryRepository).getLibraryRootPath()
+            : Future<String>.value('In-memory preview');
 
         return Scaffold(
           appBar: AppBar(
@@ -29,8 +36,21 @@ class HomeScreen extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                'Estrutura inicial pronta: modelos, repositório local e home screen com dados mock.',
+                'Estrutura inicial pronta: modelos, persistência local em JSON e home screen ligada ao repositório.',
                 style: Theme.of(context).textTheme.bodyLarge,
+              ),
+              const SizedBox(height: 12),
+              FutureBuilder<String>(
+                future: libraryPathFuture,
+                builder: (context, pathSnapshot) {
+                  final pathLabel =
+                      pathSnapshot.data ?? 'A preparar armazenamento local...';
+
+                  return Text(
+                    'Storage: $pathLabel',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  );
+                },
               ),
               const SizedBox(height: 24),
               for (final bookcase in libraryData.bookcases)

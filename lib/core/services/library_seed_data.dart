@@ -1,19 +1,6 @@
 import '../models/models.dart';
-import 'library_repository.dart';
 
-class LocalLibraryRepository implements LibraryRepository {
-  const LocalLibraryRepository();
-
-  @override
-  Future<LibraryData> loadLibrary() async {
-    return _sampleLibrary;
-  }
-
-  @override
-  Future<void> saveLibrary(LibraryData libraryData) async {}
-}
-
-const LibraryData _sampleLibrary = LibraryData(
+const LibraryData sampleLibraryData = LibraryData(
   bookcases: [
     Bookcase(
       id: 'bookcase-living-room',

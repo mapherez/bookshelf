@@ -1,9 +1,16 @@
 import 'package:flutter/material.dart';
 
+import '../core/services/file_library_repository.dart';
+import '../core/services/library_repository.dart';
 import '../features/home/presentation/home_screen.dart';
 
 class PersonalLibraryApp extends StatelessWidget {
-  const PersonalLibraryApp({super.key});
+  PersonalLibraryApp({
+    super.key,
+    LibraryRepository? repository,
+  }) : repository = repository ?? FileLibraryRepository();
+
+  final LibraryRepository repository;
 
   @override
   Widget build(BuildContext context) {
@@ -14,7 +21,7 @@ class PersonalLibraryApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF6B4F3A)),
         scaffoldBackgroundColor: const Color(0xFFF6F1EA),
       ),
-      home: const HomeScreen(),
+      home: HomeScreen(repository: repository),
     );
   }
 }
