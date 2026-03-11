@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/models/models.dart';
 import '../../../core/services/file_library_repository.dart';
 import '../../../core/services/library_repository.dart';
+import '../../../core/services/web_library_repository.dart';
 import '../../bookcase/presentation/bookcase_details_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -153,9 +154,12 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context, snapshot) {
         final libraryData = snapshot.data ?? LibraryData.empty();
         final repository = widget.repository;
-        final libraryPathFuture = repository is FileLibraryRepository
-            ? repository.getLibraryRootPath()
-            : Future<String>.value('In-memory preview');
+        final libraryPathFuture = switch (repository) {
+          FileLibraryRepository fileRepository => fileRepository
+              .getLibraryRootPath(),
+          WebLibraryRepository webRepository => webRepository.getLibraryRootPath(),
+          _ => Future<String>.value('In-memory preview'),
+        };
 
         return Scaffold(
           appBar: AppBar(
