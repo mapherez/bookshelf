@@ -43,6 +43,18 @@ class SyncReport {
   bool get hasConflicts => conflicts.isNotEmpty;
 }
 
+class SyncSnapshot {
+  const SyncSnapshot({
+    required this.localMetadata,
+    required this.remoteMetadata,
+    required this.remoteLabel,
+  });
+
+  final SyncMetadata localMetadata;
+  final SyncMetadata? remoteMetadata;
+  final String remoteLabel;
+}
+
 class SyncEngine {
   const SyncEngine({
     required this.localRepository,
@@ -51,6 +63,18 @@ class SyncEngine {
 
   final LibraryRepository localRepository;
   final FakeRemoteStore remoteStore;
+
+  Future<SyncSnapshot> readSnapshot() async {
+    final localDocument = await localRepository.loadDocument();
+    final remoteDocument = await remoteStore.loadRemoteDocument();
+    final remoteLabel = await remoteStore.getRemoteLabel();
+
+    return SyncSnapshot(
+      localMetadata: localDocument.syncMetadata,
+      remoteMetadata: remoteDocument?.syncMetadata,
+      remoteLabel: remoteLabel,
+    );
+  }
 
   Future<SyncReport> checkSync() async {
     final localDocument = await localRepository.loadDocument();
@@ -276,6 +300,43 @@ class SyncEngine {
 
   String _remoteRevision() {
     return 'rev-${DateTime.now().microsecondsSinceEpoch}';
+  }
+
+  Future<void> simulateRemoteChange() async {
+    final localDocument = await localRepository.loadDocument();
+    final currentRemote = await remoteStore.loadRemoteDocument();
+    final baseDocument = currentRemote ?? _markSynced(
+      localDocument,
+      remoteRevision: _remoteRevision(),
+    );
+
+    final bookcases = baseDocument.libraryData.bookcases;
+    if (bookcases.isEmpty) {
+      return;
+    }
+
+    final now = DateTime.now().toUtc();
+    final changedBookcase = bookcases.first.copyWith(
+      name: '${bookcases.first.name} (remote)',
+      updatedAt: now,
+      lastModifiedBy: 'remote-simulator',
+    );
+
+    final updatedRemote = baseDocument.copyWith(
+      libraryData: baseDocument.libraryData.copyWith(
+        bookcases: [
+          changedBookcase,
+          ...bookcases.skip(1),
+        ],
+      ),
+      syncMetadata: baseDocument.syncMetadata.copyWith(
+        lastLocalChangeAt: now,
+        syncStatus: SyncStatus.pending,
+        pendingChanges: baseDocument.syncMetadata.pendingChanges + 1,
+      ),
+    );
+
+    await remoteStore.saveRemoteDocument(updatedRemote);
   }
 }
 

@@ -28,12 +28,14 @@ class _HomeScreenState extends State<HomeScreen> {
   String _searchQuery = '';
   LibraryDisplayMode _displayMode = LibraryDisplayMode.cover;
   SyncReport? _syncReport;
+  SyncSnapshot? _syncSnapshot;
   bool _syncing = false;
 
   @override
   void initState() {
     super.initState();
     _libraryFuture = widget.repository.loadLibrary();
+    _loadSyncSnapshot();
   }
 
   @override
@@ -46,6 +48,18 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _libraryFuture = widget.repository.loadLibrary();
     });
+    await _loadSyncSnapshot();
+  }
+
+  Future<void> _loadSyncSnapshot() async {
+    final snapshot = await widget.syncEngine.readSnapshot();
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _syncSnapshot = snapshot;
+    });
   }
 
   Future<void> _checkSync() async {
@@ -57,6 +71,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _syncReport = report;
     });
+    await _loadSyncSnapshot();
   }
 
   Future<void> _runSync({
@@ -76,6 +91,12 @@ class _HomeScreenState extends State<HomeScreen> {
       _syncing = false;
       _libraryFuture = widget.repository.loadLibrary();
     });
+    await _loadSyncSnapshot();
+  }
+
+  Future<void> _simulateRemoteChange() async {
+    await widget.syncEngine.simulateRemoteChange();
+    await _loadSyncSnapshot();
   }
 
   Future<void> _resolveConflict() async {
@@ -329,6 +350,7 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 16),
               _SyncSection(
                 report: _syncReport,
+                snapshot: _syncSnapshot,
                 syncing: _syncing,
                 onCheck: _checkSync,
                 onSync: () {
@@ -340,6 +362,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   _runSync();
                 },
                 onResolveConflict: _resolveConflict,
+                onSimulateRemoteChange: _simulateRemoteChange,
               ),
               const SizedBox(height: 24),
               TextField(
@@ -667,17 +690,21 @@ class _SearchResultsSection extends StatelessWidget {
 class _SyncSection extends StatelessWidget {
   const _SyncSection({
     required this.report,
+    required this.snapshot,
     required this.syncing,
     required this.onCheck,
     required this.onSync,
     required this.onResolveConflict,
+    required this.onSimulateRemoteChange,
   });
 
   final SyncReport? report;
+  final SyncSnapshot? snapshot;
   final bool syncing;
   final VoidCallback onCheck;
   final VoidCallback onSync;
   final VoidCallback onResolveConflict;
+  final VoidCallback onSimulateRemoteChange;
 
   @override
   Widget build(BuildContext context) {
@@ -699,6 +726,15 @@ class _SyncSection extends StatelessWidget {
             Text('Sync', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 8),
             Text(summary),
+            const SizedBox(height: 8),
+            Text(
+              'Local: ${_formatMetadata(snapshot?.localMetadata)}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            Text(
+              'Remote: ${snapshot?.remoteLabel ?? 'N/A'} · ${_formatMetadata(snapshot?.remoteMetadata)}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
             if (report?.hasConflicts == true) ...[
               const SizedBox(height: 8),
               for (final conflict in report!.conflicts)
@@ -722,6 +758,10 @@ class _SyncSection extends StatelessWidget {
                     onPressed: syncing ? null : onResolveConflict,
                     child: const Text('Resolver conflito'),
                   ),
+                TextButton(
+                  onPressed: syncing ? null : onSimulateRemoteChange,
+                  child: const Text('Simular remoto'),
+                ),
               ],
             ),
           ],
@@ -729,6 +769,24 @@ class _SyncSection extends StatelessWidget {
       ),
     );
   }
+}
+
+String _formatMetadata(SyncMetadata? metadata) {
+  if (metadata == null) {
+    return 'sem documento';
+  }
+
+  return 'status=${metadata.syncStatus.name}, pending=${metadata.pendingChanges}, '
+      'local=${_formatDate(metadata.lastLocalChangeAt)}, '
+      'lastSync=${_formatDate(metadata.lastSuccessfulSyncAt)}';
+}
+
+String _formatDate(DateTime? value) {
+  if (value == null) {
+    return 'never';
+  }
+
+  return value.toIso8601String();
 }
 
 enum _BookcaseMenuAction { rename, delete }
