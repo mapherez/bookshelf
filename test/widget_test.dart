@@ -25,7 +25,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField), 'Hall');
+    await tester.enterText(find.byType(TextField).last, 'Hall');
     await tester.tap(find.text('Criar'));
     await tester.pumpAndSettle();
 

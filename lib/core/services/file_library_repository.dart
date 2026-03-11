@@ -7,7 +7,7 @@ import '../models/models.dart';
 import 'library_repository.dart';
 import 'library_seed_data.dart';
 
-class FileLibraryRepository implements LibraryRepository {
+class FileLibraryRepository extends LibraryRepository {
   FileLibraryRepository();
 
   static const _libraryFolderName = 'MyLibrary';
@@ -15,24 +15,25 @@ class FileLibraryRepository implements LibraryRepository {
   static const _coversFolderName = 'covers';
 
   @override
-  Future<LibraryData> loadLibrary() async {
+  Future<LibraryDocument> loadDocument() async {
     final booksFile = await _ensureBooksFile();
     final contents = await booksFile.readAsString();
 
     if (contents.trim().isEmpty) {
-      await saveLibrary(sampleLibraryData);
-      return sampleLibraryData;
+      final initialDocument = _createInitialDocument();
+      await saveDocument(initialDocument);
+      return initialDocument;
     }
 
     final decoded = jsonDecode(contents) as Map<String, dynamic>;
-    return LibraryData.fromJson(decoded);
+    return LibraryDocument.fromJson(decoded);
   }
 
   @override
-  Future<void> saveLibrary(LibraryData libraryData) async {
+  Future<void> saveDocument(LibraryDocument document) async {
     final booksFile = await _ensureBooksFile();
     final encoder = const JsonEncoder.withIndent('  ');
-    await booksFile.writeAsString(encoder.convert(libraryData.toJson()));
+    await booksFile.writeAsString(encoder.convert(document.toJson()));
   }
 
   Future<String> getLibraryRootPath() async {
@@ -69,10 +70,19 @@ class FileLibraryRepository implements LibraryRepository {
 
     if (!await booksFile.exists()) {
       await booksFile.writeAsString(
-        const JsonEncoder.withIndent('  ').convert(sampleLibraryData.toJson()),
+        const JsonEncoder.withIndent('  ').convert(
+          _createInitialDocument().toJson(),
+        ),
       );
     }
 
     return booksFile;
+  }
+
+  LibraryDocument _createInitialDocument() {
+    return LibraryDocument.initial(
+      libraryData: sampleLibraryData,
+      deviceId: 'file-device-${DateTime.now().microsecondsSinceEpoch}',
+    );
   }
 }

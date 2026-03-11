@@ -7,6 +7,9 @@ class LibraryData {
 
   final List<Bookcase> bookcases;
 
+  List<Bookcase> get activeBookcases =>
+      bookcases.where((bookcase) => !bookcase.isDeleted).toList();
+
   factory LibraryData.empty() {
     return const LibraryData(bookcases: []);
   }

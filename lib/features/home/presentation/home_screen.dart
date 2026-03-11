@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/models/models.dart';
 import '../../../core/services/file_library_repository.dart';
 import '../../../core/services/library_repository.dart';
+import '../../../core/services/sync_engine.dart';
 import '../../../core/services/web_library_repository.dart';
 import '../../bookcase/presentation/bookcase_details_screen.dart';
 import 'book_search_result.dart';
@@ -11,9 +12,11 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.repository,
+    required this.syncEngine,
   });
 
   final LibraryRepository repository;
+  final SyncEngine syncEngine;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -24,6 +27,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   LibraryDisplayMode _displayMode = LibraryDisplayMode.cover;
+  SyncReport? _syncReport;
+  bool _syncing = false;
 
   @override
   void initState() {
@@ -43,6 +48,64 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  Future<void> _checkSync() async {
+    final report = await widget.syncEngine.checkSync();
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _syncReport = report;
+    });
+  }
+
+  Future<void> _runSync({
+    ConflictResolution resolution = ConflictResolution.keepRemote,
+  }) async {
+    setState(() {
+      _syncing = true;
+    });
+
+    final report = await widget.syncEngine.sync(resolution: resolution);
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _syncReport = report;
+      _syncing = false;
+      _libraryFuture = widget.repository.loadLibrary();
+    });
+  }
+
+  Future<void> _resolveConflict() async {
+    final resolution = await showDialog<ConflictResolution>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Resolver conflito'),
+        content: const Text(
+          'Foram encontradas alterações em local e remoto. Escolhe qual versão deve prevalecer.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(ConflictResolution.keepLocal),
+            child: const Text('Manter local'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(ConflictResolution.keepRemote),
+            child: const Text('Usar remoto'),
+          ),
+        ],
+      ),
+    );
+
+    if (resolution == null) {
+      return;
+    }
+
+    await _runSync(resolution: resolution);
+  }
+
   Future<void> _createBookcase() async {
     final result = await showDialog<_BookcaseFormResult>(
       context: context,
@@ -55,9 +118,15 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     final libraryData = await widget.repository.loadLibrary();
+    final timestamp = _now();
     final shelves = List<LibraryShelf>.generate(
       result.shelfCount,
-      (index) => LibraryShelf(id: _generateId('shelf-$index'), books: const []),
+      (index) => LibraryShelf(
+        id: _generateId('shelf-$index'),
+        books: const [],
+        updatedAt: timestamp,
+        lastModifiedBy: 'local-user',
+      ),
     );
 
     final updatedLibrary = libraryData.copyWith(
@@ -67,6 +136,8 @@ class _HomeScreenState extends State<HomeScreen> {
           id: _generateId('bookcase'),
           name: result.name,
           shelves: shelves,
+          updatedAt: timestamp,
+          lastModifiedBy: 'local-user',
         ),
       ],
     );
@@ -82,7 +153,7 @@ class _HomeScreenState extends State<HomeScreen> {
         title: 'Renomear bookcase',
         actionLabel: 'Guardar',
         initialName: bookcase.name,
-        initialShelfCount: bookcase.shelves.length,
+        initialShelfCount: bookcase.activeShelves.length,
         isShelfCountEnabled: false,
       ),
     );
@@ -96,7 +167,11 @@ class _HomeScreenState extends State<HomeScreen> {
       bookcases: libraryData.bookcases
           .map(
             (currentBookcase) => currentBookcase.id == bookcase.id
-                ? currentBookcase.copyWith(name: result.name)
+                ? currentBookcase.copyWith(
+                    name: result.name,
+                    updatedAt: _now(),
+                    lastModifiedBy: 'local-user',
+                  )
                 : currentBookcase,
           )
           .toList(),
@@ -132,7 +207,15 @@ class _HomeScreenState extends State<HomeScreen> {
     final libraryData = await widget.repository.loadLibrary();
     final updatedLibrary = libraryData.copyWith(
       bookcases: libraryData.bookcases
-          .where((currentBookcase) => currentBookcase.id != bookcase.id)
+          .map(
+            (currentBookcase) => currentBookcase.id == bookcase.id
+                ? currentBookcase.copyWith(
+                    deletedAt: _now(),
+                    updatedAt: _now(),
+                    lastModifiedBy: 'local-user',
+                  )
+                : currentBookcase,
+          )
           .toList(),
     );
 
@@ -158,6 +241,10 @@ class _HomeScreenState extends State<HomeScreen> {
     return '$prefix-${DateTime.now().microsecondsSinceEpoch}';
   }
 
+  DateTime _now() {
+    return DateTime.now().toUtc();
+  }
+
   List<BookSearchResult> _searchBooks(LibraryData libraryData) {
     final normalizedQuery = _searchQuery.trim().toLowerCase();
 
@@ -167,11 +254,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final results = <BookSearchResult>[];
 
-    for (final bookcase in libraryData.bookcases) {
-      for (var shelfIndex = 0; shelfIndex < bookcase.shelves.length; shelfIndex++) {
-        final shelf = bookcase.shelves[shelfIndex];
+    for (final bookcase in libraryData.activeBookcases) {
+      for (var shelfIndex = 0;
+          shelfIndex < bookcase.activeShelves.length;
+          shelfIndex++) {
+        final shelf = bookcase.activeShelves[shelfIndex];
 
-        for (final book in shelf.books) {
+        for (final book in shelf.activeBooks) {
           final matchesTitle = book.title.toLowerCase().contains(normalizedQuery);
           final matchesAuthor = book.author.toLowerCase().contains(normalizedQuery);
 
@@ -221,7 +310,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Estrutura inicial pronta: modelos, persistência local em JSON e home screen ligada ao repositório.',
+                'Base local-first pronta: dados da biblioteca, metadados de sync e storage por plataforma.',
                 style: Theme.of(context).textTheme.bodyLarge,
               ),
               const SizedBox(height: 12),
@@ -236,6 +325,21 @@ class _HomeScreenState extends State<HomeScreen> {
                     style: Theme.of(context).textTheme.bodyMedium,
                   );
                 },
+              ),
+              const SizedBox(height: 16),
+              _SyncSection(
+                report: _syncReport,
+                syncing: _syncing,
+                onCheck: _checkSync,
+                onSync: () {
+                  if (_syncReport?.hasConflicts == true) {
+                    _resolveConflict();
+                    return;
+                  }
+
+                  _runSync();
+                },
+                onResolveConflict: _resolveConflict,
               ),
               const SizedBox(height: 24),
               TextField(
@@ -298,8 +402,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   onOpenBookcase: (bookcase) => _openBookcase(bookcase),
                 ),
               if (_searchQuery.isNotEmpty) const SizedBox(height: 24),
-              if (libraryData.bookcases.isEmpty) const _EmptyLibraryState(),
-              for (final bookcase in libraryData.bookcases)
+              if (libraryData.activeBookcases.isEmpty) const _EmptyLibraryState(),
+              for (final bookcase in libraryData.activeBookcases)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 16),
                   child: _BookcaseCard(
@@ -339,10 +443,7 @@ class _BookcaseCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final totalBooks = bookcase.shelves.fold<int>(
-      0,
-      (count, shelf) => count + shelf.books.length,
-    );
+    final totalBooks = bookcase.totalActiveBooks;
 
     return Card(
       child: InkWell(
@@ -386,14 +487,14 @@ class _BookcaseCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              Text('${bookcase.shelves.length} shelves · $totalBooks books'),
+              Text('${bookcase.activeShelves.length} shelves · $totalBooks books'),
               const SizedBox(height: 16),
-              for (var index = 0; index < bookcase.shelves.length; index++)
+              for (var index = 0; index < bookcase.activeShelves.length; index++)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: _ShelfPreview(
                     shelfIndex: index,
-                    shelf: bookcase.shelves[index],
+                    shelf: bookcase.activeShelves[index],
                     displayMode: displayMode,
                   ),
                 ),
@@ -451,14 +552,14 @@ class _ShelfPreview extends StatelessWidget {
         children: [
           Text('Shelf ${shelfIndex + 1}'),
           const SizedBox(height: 8),
-          if (shelf.books.isEmpty)
+          if (shelf.activeBooks.isEmpty)
             const Text('Sem livros')
           else if (displayMode == LibraryDisplayMode.cover)
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final book in shelf.books)
+                for (final book in shelf.activeBooks)
                   Container(
                     width: 36,
                     height: 52,
@@ -482,7 +583,7 @@ class _ShelfPreview extends StatelessWidget {
               spacing: 4,
               runSpacing: 8,
               children: [
-                for (final book in shelf.books)
+                for (final book in shelf.activeBooks)
                   Container(
                     width: 16,
                     height: 64,
@@ -556,6 +657,73 @@ class _SearchResultsSection extends StatelessWidget {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => onOpenBookcase(result.bookcase),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SyncSection extends StatelessWidget {
+  const _SyncSection({
+    required this.report,
+    required this.syncing,
+    required this.onCheck,
+    required this.onSync,
+    required this.onResolveConflict,
+  });
+
+  final SyncReport? report;
+  final bool syncing;
+  final VoidCallback onCheck;
+  final VoidCallback onSync;
+  final VoidCallback onResolveConflict;
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = switch (report?.outcome) {
+      SyncOutcome.upToDate => 'Local e remoto já estão alinhados.',
+      SyncOutcome.pushedLocalToRemote => 'Não existia remoto. O próximo sync vai publicar os dados locais.',
+      SyncOutcome.pulledRemoteToLocal => 'Existe uma versão remota mais recente pronta para ser aplicada.',
+      SyncOutcome.mergedAutomatically => 'Existem diferenças que podem ser sincronizadas automaticamente.',
+      SyncOutcome.conflict => 'Há conflitos que exigem decisão do utilizador.',
+      null => 'Sync ainda não verificado nesta sessão.',
+    };
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Sync', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Text(summary),
+            if (report?.hasConflicts == true) ...[
+              const SizedBox(height: 8),
+              for (final conflict in report!.conflicts)
+                Text('- ${conflict.description}'),
+            ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton(
+                  onPressed: syncing ? null : onCheck,
+                  child: const Text('Verificar'),
+                ),
+                FilledButton(
+                  onPressed: syncing ? null : onSync,
+                  child: Text(syncing ? 'A sincronizar...' : 'Sincronizar'),
+                ),
+                if (report?.hasConflicts == true)
+                  TextButton(
+                    onPressed: syncing ? null : onResolveConflict,
+                    child: const Text('Resolver conflito'),
+                  ),
+              ],
+            ),
           ],
         ),
       ),

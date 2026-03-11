@@ -5,11 +5,23 @@ class Bookcase {
     required this.id,
     required this.name,
     required this.shelves,
+    required this.updatedAt,
+    this.lastModifiedBy,
+    this.deletedAt,
   });
 
   final String id;
   final String name;
   final List<LibraryShelf> shelves;
+  final DateTime updatedAt;
+  final String? lastModifiedBy;
+  final DateTime? deletedAt;
+
+  bool get isDeleted => deletedAt != null;
+  List<LibraryShelf> get activeShelves =>
+      shelves.where((shelf) => !shelf.isDeleted).toList();
+  int get totalActiveBooks =>
+      activeShelves.fold<int>(0, (count, shelf) => count + shelf.activeBooks.length);
 
   factory Bookcase.fromJson(Map<String, dynamic> json) {
     final shelvesJson = json['shelves'] as List<dynamic>? ?? <dynamic>[];
@@ -23,6 +35,9 @@ class Bookcase {
                 LibraryShelf.fromJson(shelfJson as Map<String, dynamic>),
           )
           .toList(),
+      updatedAt: _readDateTime(json['updatedAt']) ?? DateTime.now().toUtc(),
+      lastModifiedBy: json['lastModifiedBy'] as String?,
+      deletedAt: _readDateTime(json['deletedAt']),
     );
   }
 
@@ -31,6 +46,9 @@ class Bookcase {
       'id': id,
       'name': name,
       'shelves': shelves.map((shelf) => shelf.toJson()).toList(),
+      'updatedAt': updatedAt.toIso8601String(),
+      'lastModifiedBy': lastModifiedBy,
+      'deletedAt': deletedAt?.toIso8601String(),
     };
   }
 
@@ -38,11 +56,22 @@ class Bookcase {
     String? id,
     String? name,
     List<LibraryShelf>? shelves,
+    DateTime? updatedAt,
+    String? lastModifiedBy,
+    DateTime? deletedAt,
   }) {
     return Bookcase(
       id: id ?? this.id,
       name: name ?? this.name,
       shelves: shelves ?? this.shelves,
+      updatedAt: updatedAt ?? this.updatedAt,
+      lastModifiedBy: lastModifiedBy ?? this.lastModifiedBy,
+      deletedAt: deletedAt ?? this.deletedAt,
     );
   }
+}
+
+DateTime? _readDateTime(Object? value) {
+  final raw = value as String?;
+  return raw == null ? null : DateTime.tryParse(raw)?.toUtc();
 }

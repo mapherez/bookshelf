@@ -1,40 +1,53 @@
 import 'dart:convert';
 
-import 'package:shared_preferences/shared_preferences.dart';
-
 import '../models/models.dart';
 import 'library_repository.dart';
 import 'library_seed_data.dart';
+import 'web_database_factory.dart';
 
-class WebLibraryRepository implements LibraryRepository {
+class WebLibraryRepository extends LibraryRepository {
   WebLibraryRepository();
 
-  static const _storageKey = 'bookshelf.library_data';
+  static const _documentKey = 'library_document';
 
   @override
-  Future<LibraryData> loadLibrary() async {
-    final preferences = await SharedPreferences.getInstance();
-    final rawJson = preferences.getString(_storageKey);
+  Future<LibraryDocument> loadDocument() async {
+    final database = await openLibraryDatabase();
+    final transaction = database.transaction('documents', 'readonly');
+    final store = transaction.objectStore('documents');
+    final rawJson = await store.getObject(_documentKey) as String?;
+    await transaction.completed;
+    database.close();
 
     if (rawJson == null || rawJson.trim().isEmpty) {
-      await saveLibrary(sampleLibraryData);
-      return sampleLibraryData;
+      final initialDocument = _createInitialDocument();
+      await saveDocument(initialDocument);
+      return initialDocument;
     }
 
     final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
-    return LibraryData.fromJson(decoded);
+    return LibraryDocument.fromJson(decoded);
   }
 
   @override
-  Future<void> saveLibrary(LibraryData libraryData) async {
-    final preferences = await SharedPreferences.getInstance();
-    final encoded = const JsonEncoder.withIndent('  ').convert(
-      libraryData.toJson(),
-    );
-    await preferences.setString(_storageKey, encoded);
+  Future<void> saveDocument(LibraryDocument document) async {
+    final database = await openLibraryDatabase();
+    final transaction = database.transaction('documents', 'readwrite');
+    final store = transaction.objectStore('documents');
+    final encoded = const JsonEncoder.withIndent('  ').convert(document.toJson());
+    await store.put(encoded, _documentKey);
+    await transaction.completed;
+    database.close();
   }
 
   Future<String> getLibraryRootPath() async {
-    return 'Browser local storage';
+    return 'Browser IndexedDB';
+  }
+
+  LibraryDocument _createInitialDocument() {
+    return LibraryDocument.initial(
+      libraryData: sampleLibraryData,
+      deviceId: 'web-device-${DateTime.now().microsecondsSinceEpoch}',
+    );
   }
 }

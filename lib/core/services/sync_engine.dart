@@ -1,0 +1,294 @@
+import '../models/models.dart';
+import 'fake_remote_store.dart';
+import 'library_repository.dart';
+
+enum SyncOutcome {
+  upToDate,
+  pushedLocalToRemote,
+  pulledRemoteToLocal,
+  mergedAutomatically,
+  conflict,
+}
+
+enum ConflictResolution {
+  keepLocal,
+  keepRemote,
+}
+
+class SyncConflict {
+  const SyncConflict({
+    required this.entityType,
+    required this.entityId,
+    required this.description,
+  });
+
+  final String entityType;
+  final String entityId;
+  final String description;
+}
+
+class SyncReport {
+  const SyncReport({
+    required this.outcome,
+    required this.localDocument,
+    required this.remoteDocument,
+    this.conflicts = const [],
+  });
+
+  final SyncOutcome outcome;
+  final LibraryDocument localDocument;
+  final LibraryDocument? remoteDocument;
+  final List<SyncConflict> conflicts;
+
+  bool get hasConflicts => conflicts.isNotEmpty;
+}
+
+class SyncEngine {
+  const SyncEngine({
+    required this.localRepository,
+    required this.remoteStore,
+  });
+
+  final LibraryRepository localRepository;
+  final FakeRemoteStore remoteStore;
+
+  Future<SyncReport> checkSync() async {
+    final localDocument = await localRepository.loadDocument();
+    final remoteDocument = await remoteStore.loadRemoteDocument();
+
+    if (remoteDocument == null) {
+      return SyncReport(
+        outcome: SyncOutcome.pushedLocalToRemote,
+        localDocument: localDocument,
+        remoteDocument: null,
+      );
+    }
+
+    final mergeResult = _mergeDocuments(
+      localDocument: localDocument,
+      remoteDocument: remoteDocument,
+    );
+
+    return SyncReport(
+      outcome: mergeResult.outcome,
+      localDocument: mergeResult.mergedLocal,
+      remoteDocument: mergeResult.mergedRemote,
+      conflicts: mergeResult.conflicts,
+    );
+  }
+
+  Future<SyncReport> sync({
+    ConflictResolution resolution = ConflictResolution.keepRemote,
+  }) async {
+    final report = await checkSync();
+
+    if (report.remoteDocument == null) {
+      final syncedLocal = _markSynced(report.localDocument, remoteRevision: 'remote-created');
+      await localRepository.saveDocument(syncedLocal);
+      await remoteStore.saveRemoteDocument(syncedLocal);
+      return SyncReport(
+        outcome: SyncOutcome.pushedLocalToRemote,
+        localDocument: syncedLocal,
+        remoteDocument: syncedLocal,
+      );
+    }
+
+    if (!report.hasConflicts) {
+      final synced = _markSynced(report.localDocument, remoteRevision: _remoteRevision());
+      await localRepository.saveDocument(synced);
+      await remoteStore.saveRemoteDocument(synced);
+      return SyncReport(
+        outcome: report.outcome,
+        localDocument: synced,
+        remoteDocument: synced,
+      );
+    }
+
+    final resolved = switch (resolution) {
+      ConflictResolution.keepLocal => _markSynced(
+          report.localDocument,
+          remoteRevision: _remoteRevision(),
+        ),
+      ConflictResolution.keepRemote => _markSynced(
+          report.remoteDocument!,
+          remoteRevision: _remoteRevision(),
+        ),
+    };
+
+    await localRepository.saveDocument(resolved);
+    await remoteStore.saveRemoteDocument(resolved);
+
+    return SyncReport(
+      outcome: SyncOutcome.conflict,
+      localDocument: resolved,
+      remoteDocument: resolved,
+      conflicts: report.conflicts,
+    );
+  }
+
+  _MergeResult _mergeDocuments({
+    required LibraryDocument localDocument,
+    required LibraryDocument remoteDocument,
+  }) {
+    final baseline = localDocument.syncMetadata.lastSuccessfulSyncAt ??
+        remoteDocument.syncMetadata.lastSuccessfulSyncAt;
+    final conflicts = <SyncConflict>[];
+
+    final mergedBookcases = <Bookcase>[];
+    final localMap = {
+      for (final bookcase in localDocument.libraryData.bookcases) bookcase.id: bookcase,
+    };
+    final remoteMap = {
+      for (final bookcase in remoteDocument.libraryData.bookcases) bookcase.id: bookcase,
+    };
+    final allIds = {...localMap.keys, ...remoteMap.keys};
+
+    for (final id in allIds) {
+      final localBookcase = localMap[id];
+      final remoteBookcase = remoteMap[id];
+
+      if (localBookcase == null) {
+        mergedBookcases.add(remoteBookcase!);
+        continue;
+      }
+
+      if (remoteBookcase == null) {
+        mergedBookcases.add(localBookcase);
+        continue;
+      }
+
+      final localChanged =
+          baseline == null || localBookcase.updatedAt.isAfter(baseline);
+      final remoteChanged =
+          baseline == null || remoteBookcase.updatedAt.isAfter(baseline);
+
+      if (localChanged && remoteChanged && !_sameBookcase(localBookcase, remoteBookcase)) {
+        conflicts.add(
+          SyncConflict(
+            entityType: 'bookcase',
+            entityId: id,
+            description: 'Both local and remote changed "${localBookcase.name}".',
+          ),
+        );
+      }
+
+      mergedBookcases.add(
+        _pickNewestBookcase(localBookcase, remoteBookcase),
+      );
+    }
+
+    final mergedData = LibraryData(bookcases: mergedBookcases);
+    final outcome = conflicts.isNotEmpty
+        ? SyncOutcome.conflict
+        : remoteDocument.libraryData.toJson().toString() ==
+                localDocument.libraryData.toJson().toString()
+            ? SyncOutcome.upToDate
+            : SyncOutcome.mergedAutomatically;
+
+    final mergedDocument = localDocument.copyWith(
+      libraryData: mergedData,
+      syncMetadata: localDocument.syncMetadata.copyWith(
+        syncStatus: conflicts.isNotEmpty ? SyncStatus.conflict : SyncStatus.pending,
+        conflictDetectedAt:
+            conflicts.isNotEmpty ? DateTime.now().toUtc() : null,
+      ),
+    );
+
+    return _MergeResult(
+      outcome: outcome,
+      mergedLocal: mergedDocument,
+      mergedRemote: remoteDocument.copyWith(libraryData: mergedData),
+      conflicts: conflicts,
+    );
+  }
+
+  Bookcase _pickNewestBookcase(Bookcase local, Bookcase remote) {
+    final mergedShelves = <LibraryShelf>[];
+    final localShelves = {for (final shelf in local.shelves) shelf.id: shelf};
+    final remoteShelves = {for (final shelf in remote.shelves) shelf.id: shelf};
+    final allShelfIds = {...localShelves.keys, ...remoteShelves.keys};
+
+    for (final id in allShelfIds) {
+      final localShelf = localShelves[id];
+      final remoteShelf = remoteShelves[id];
+
+      if (localShelf == null) {
+        mergedShelves.add(remoteShelf!);
+        continue;
+      }
+      if (remoteShelf == null) {
+        mergedShelves.add(localShelf);
+        continue;
+      }
+
+      mergedShelves.add(_pickNewestShelf(localShelf, remoteShelf));
+    }
+
+    final winner = local.updatedAt.isAfter(remote.updatedAt) ? local : remote;
+    return winner.copyWith(shelves: mergedShelves);
+  }
+
+  LibraryShelf _pickNewestShelf(LibraryShelf local, LibraryShelf remote) {
+    final mergedBooks = <Book>[];
+    final localBooks = {for (final book in local.books) book.id: book};
+    final remoteBooks = {for (final book in remote.books) book.id: book};
+    final allBookIds = {...localBooks.keys, ...remoteBooks.keys};
+
+    for (final id in allBookIds) {
+      final localBook = localBooks[id];
+      final remoteBook = remoteBooks[id];
+
+      if (localBook == null) {
+        mergedBooks.add(remoteBook!);
+        continue;
+      }
+      if (remoteBook == null) {
+        mergedBooks.add(localBook);
+        continue;
+      }
+
+      mergedBooks.add(localBook.updatedAt.isAfter(remoteBook.updatedAt) ? localBook : remoteBook);
+    }
+
+    final winner = local.updatedAt.isAfter(remote.updatedAt) ? local : remote;
+    return winner.copyWith(books: mergedBooks);
+  }
+
+  bool _sameBookcase(Bookcase left, Bookcase right) {
+    return left.toJson().toString() == right.toJson().toString();
+  }
+
+  LibraryDocument _markSynced(
+    LibraryDocument document, {
+    required String remoteRevision,
+  }) {
+    final now = DateTime.now().toUtc();
+    return document.copyWith(
+      syncMetadata: document.syncMetadata.copyWith(
+        lastSuccessfulSyncAt: now,
+        lastKnownRemoteRevision: remoteRevision,
+        syncStatus: SyncStatus.idle,
+        pendingChanges: 0,
+        conflictDetectedAt: null,
+      ),
+    );
+  }
+
+  String _remoteRevision() {
+    return 'rev-${DateTime.now().microsecondsSinceEpoch}';
+  }
+}
+
+class _MergeResult {
+  const _MergeResult({
+    required this.outcome,
+    required this.mergedLocal,
+    required this.mergedRemote,
+    required this.conflicts,
+  });
+
+  final SyncOutcome outcome;
+  final LibraryDocument mergedLocal;
+  final LibraryDocument mergedRemote;
+  final List<SyncConflict> conflicts;
+}

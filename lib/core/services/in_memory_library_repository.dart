@@ -2,20 +2,25 @@ import '../models/models.dart';
 import 'library_repository.dart';
 import 'library_seed_data.dart';
 
-class InMemoryLibraryRepository implements LibraryRepository {
+class InMemoryLibraryRepository extends LibraryRepository {
   InMemoryLibraryRepository({
+    LibraryDocument? initialDocument,
     LibraryData? initialData,
-  }) : _libraryData = initialData ?? sampleLibraryData;
+  }) : _document = initialDocument ??
+            LibraryDocument.initial(
+              libraryData: initialData ?? sampleLibraryData,
+              deviceId: 'in-memory-device',
+            );
 
-  LibraryData _libraryData;
+  LibraryDocument _document;
 
   @override
-  Future<LibraryData> loadLibrary() async {
-    return _libraryData;
+  Future<LibraryDocument> loadDocument() async {
+    return _document;
   }
 
   @override
-  Future<void> saveLibrary(LibraryData libraryData) async {
-    _libraryData = libraryData;
+  Future<void> saveDocument(LibraryDocument document) async {
+    _document = document;
   }
 }

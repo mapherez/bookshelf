@@ -42,14 +42,19 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
       return;
     }
 
+    final timestamp = _now();
     final updatedBookcase = bookcase.copyWith(
       shelves: [
         ...bookcase.shelves,
         LibraryShelf(
           id: _generateId('shelf'),
           books: const [],
+          updatedAt: timestamp,
+          lastModifiedBy: 'local-user',
         ),
       ],
+      updatedAt: timestamp,
+      lastModifiedBy: 'local-user',
     );
 
     await _saveBookcase(libraryData, updatedBookcase);
@@ -87,8 +92,18 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
 
     final updatedBookcase = bookcase.copyWith(
       shelves: bookcase.shelves
-          .where((currentShelf) => currentShelf.id != shelf.id)
+          .map(
+            (currentShelf) => currentShelf.id == shelf.id
+                ? currentShelf.copyWith(
+                    deletedAt: _now(),
+                    updatedAt: _now(),
+                    lastModifiedBy: 'local-user',
+                  )
+                : currentShelf,
+          )
           .toList(),
+      updatedAt: _now(),
+      lastModifiedBy: 'local-user',
     );
 
     await _saveBookcase(libraryData, updatedBookcase);
@@ -100,7 +115,7 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
       builder: (context) => _BookDialog(
         title: 'Novo livro',
         actionLabel: 'Adicionar',
-        shelves: sourceBookcase.shelves,
+        shelves: sourceBookcase.activeShelves,
         initialShelfId: shelf.id,
       ),
     );
@@ -120,7 +135,9 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
       id: _generateId('book'),
       title: result.title,
       author: result.author,
+      updatedAt: _now(),
       notes: result.notes,
+      lastModifiedBy: 'local-user',
     );
 
     final updatedShelves = currentBookcase.shelves.map((currentShelf) {
@@ -130,6 +147,8 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
             ...currentShelf.books,
             newBook,
           ],
+          updatedAt: _now(),
+          lastModifiedBy: 'local-user',
         );
       }
 
@@ -138,7 +157,11 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
 
     await _saveBookcase(
       libraryData,
-      currentBookcase.copyWith(shelves: updatedShelves),
+      currentBookcase.copyWith(
+        shelves: updatedShelves,
+        updatedAt: _now(),
+        lastModifiedBy: 'local-user',
+      ),
     );
   }
 
@@ -148,7 +171,7 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
       builder: (context) => _BookDialog(
         title: 'Editar livro',
         actionLabel: 'Guardar',
-        shelves: bookcase.shelves,
+        shelves: bookcase.activeShelves,
         initialShelfId: shelf.id,
         initialBook: book,
       ),
@@ -169,6 +192,9 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
       title: result.title,
       author: result.author,
       notes: result.notes,
+      updatedAt: _now(),
+      lastModifiedBy: 'local-user',
+      deletedAt: null,
     );
 
     final updatedShelves = currentBookcase.shelves.map((currentShelf) {
@@ -182,15 +208,25 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
             ...withoutBook,
             updatedBook,
           ],
+          updatedAt: _now(),
+          lastModifiedBy: 'local-user',
         );
       }
 
-      return currentShelf.copyWith(books: withoutBook);
+      return currentShelf.copyWith(
+        books: withoutBook,
+        updatedAt: _now(),
+        lastModifiedBy: 'local-user',
+      );
     }).toList();
 
     await _saveBookcase(
       libraryData,
-      currentBookcase.copyWith(shelves: updatedShelves),
+      currentBookcase.copyWith(
+        shelves: updatedShelves,
+        updatedAt: _now(),
+        lastModifiedBy: 'local-user',
+      ),
     );
   }
 
@@ -207,8 +243,18 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
           (currentShelf) => currentShelf.id == shelf.id
               ? currentShelf.copyWith(
                   books: currentShelf.books
-                      .where((currentBook) => currentBook.id != book.id)
+                      .map(
+                        (currentBook) => currentBook.id == book.id
+                            ? currentBook.copyWith(
+                                deletedAt: _now(),
+                                updatedAt: _now(),
+                                lastModifiedBy: 'local-user',
+                              )
+                            : currentBook,
+                      )
                       .toList(),
+                  updatedAt: _now(),
+                  lastModifiedBy: 'local-user',
                 )
               : currentShelf,
         )
@@ -216,7 +262,11 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
 
     await _saveBookcase(
       libraryData,
-      bookcase.copyWith(shelves: updatedShelves),
+      bookcase.copyWith(
+        shelves: updatedShelves,
+        updatedAt: _now(),
+        lastModifiedBy: 'local-user',
+      ),
     );
   }
 
@@ -239,7 +289,7 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
   }
 
   Bookcase? _findBookcase(LibraryData libraryData) {
-    for (final bookcase in libraryData.bookcases) {
+    for (final bookcase in libraryData.activeBookcases) {
       if (bookcase.id == widget.bookcaseId) {
         return bookcase;
       }
@@ -250,6 +300,10 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
 
   String _generateId(String prefix) {
     return '$prefix-${DateTime.now().microsecondsSinceEpoch}';
+  }
+
+  DateTime _now() {
+    return DateTime.now().toUtc();
   }
 
   @override
@@ -282,7 +336,7 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
             padding: const EdgeInsets.all(24),
             children: [
               Text(
-                '${bookcase.shelves.length} shelves',
+                '${bookcase.activeShelves.length} shelves',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 8),
@@ -291,25 +345,26 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
                 style: Theme.of(context).textTheme.bodyLarge,
               ),
               const SizedBox(height: 24),
-              if (bookcase.shelves.isEmpty)
+              if (bookcase.activeShelves.isEmpty)
                 const _EmptyBookcaseState(),
-              for (var index = 0; index < bookcase.shelves.length; index++)
+              for (var index = 0; index < bookcase.activeShelves.length; index++)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 16),
                   child: _ShelfCard(
                     shelfNumber: index + 1,
-                    shelf: bookcase.shelves[index],
+                    shelf: bookcase.activeShelves[index],
                     displayMode: widget.displayMode,
-                    onAddBook: () => _addBook(bookcase, bookcase.shelves[index]),
+                    onAddBook: () =>
+                        _addBook(bookcase, bookcase.activeShelves[index]),
                     onDeleteShelf: () =>
-                        _deleteShelf(bookcase.shelves[index], index + 1),
+                        _deleteShelf(bookcase.activeShelves[index], index + 1),
                     onEditBook: (book) => _editBook(
                       bookcase,
-                      bookcase.shelves[index],
+                      bookcase.activeShelves[index],
                       book,
                     ),
                     onDeleteBook: (book) =>
-                        _deleteBook(bookcase.shelves[index], book),
+                        _deleteBook(bookcase.activeShelves[index], book),
                   ),
                 ),
             ],
@@ -362,10 +417,10 @@ class _ShelfCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            if (shelf.books.isEmpty)
+            if (shelf.activeBooks.isEmpty)
               const Text('Sem livros nesta shelf.')
             else
-              for (final book in shelf.books)
+              for (final book in shelf.activeBooks)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: _BookTile(
