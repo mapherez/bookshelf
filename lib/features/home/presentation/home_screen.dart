@@ -3,9 +3,10 @@ import 'package:flutter/material.dart';
 import '../../../core/models/models.dart';
 import '../../../core/services/file_library_repository.dart';
 import '../../../core/services/library_repository.dart';
+import '../../bookcase/presentation/bookcase_details_screen.dart';
 
-class HomeScreen extends StatelessWidget {
-  HomeScreen({
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({
     super.key,
     required this.repository,
   });
@@ -13,13 +14,147 @@ class HomeScreen extends StatelessWidget {
   final LibraryRepository repository;
 
   @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  late Future<LibraryData> _libraryFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _libraryFuture = widget.repository.loadLibrary();
+  }
+
+  Future<void> _reloadLibrary() async {
+    setState(() {
+      _libraryFuture = widget.repository.loadLibrary();
+    });
+  }
+
+  Future<void> _createBookcase() async {
+    final result = await showDialog<_BookcaseFormResult>(
+      context: context,
+      builder: (context) =>
+          const _BookcaseDialog(title: 'Nova bookcase', actionLabel: 'Criar'),
+    );
+
+    if (result == null) {
+      return;
+    }
+
+    final libraryData = await widget.repository.loadLibrary();
+    final shelves = List<LibraryShelf>.generate(
+      result.shelfCount,
+      (index) => LibraryShelf(id: _generateId('shelf-$index'), books: const []),
+    );
+
+    final updatedLibrary = libraryData.copyWith(
+      bookcases: [
+        ...libraryData.bookcases,
+        Bookcase(
+          id: _generateId('bookcase'),
+          name: result.name,
+          shelves: shelves,
+        ),
+      ],
+    );
+
+    await widget.repository.saveLibrary(updatedLibrary);
+    await _reloadLibrary();
+  }
+
+  Future<void> _renameBookcase(Bookcase bookcase) async {
+    final result = await showDialog<_BookcaseFormResult>(
+      context: context,
+      builder: (context) => _BookcaseDialog(
+        title: 'Renomear bookcase',
+        actionLabel: 'Guardar',
+        initialName: bookcase.name,
+        initialShelfCount: bookcase.shelves.length,
+        isShelfCountEnabled: false,
+      ),
+    );
+
+    if (result == null) {
+      return;
+    }
+
+    final libraryData = await widget.repository.loadLibrary();
+    final updatedLibrary = libraryData.copyWith(
+      bookcases: libraryData.bookcases
+          .map(
+            (currentBookcase) => currentBookcase.id == bookcase.id
+                ? currentBookcase.copyWith(name: result.name)
+                : currentBookcase,
+          )
+          .toList(),
+    );
+
+    await widget.repository.saveLibrary(updatedLibrary);
+    await _reloadLibrary();
+  }
+
+  Future<void> _deleteBookcase(Bookcase bookcase) async {
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Apagar bookcase'),
+        content: Text('Queres apagar "${bookcase.name}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Apagar'),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldDelete != true) {
+      return;
+    }
+
+    final libraryData = await widget.repository.loadLibrary();
+    final updatedLibrary = libraryData.copyWith(
+      bookcases: libraryData.bookcases
+          .where((currentBookcase) => currentBookcase.id != bookcase.id)
+          .toList(),
+    );
+
+    await widget.repository.saveLibrary(updatedLibrary);
+    await _reloadLibrary();
+  }
+
+  Future<void> _openBookcase(Bookcase bookcase) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => BookcaseDetailsScreen(
+          repository: widget.repository,
+          bookcaseId: bookcase.id,
+        ),
+      ),
+    );
+
+    await _reloadLibrary();
+  }
+
+  String _generateId(String prefix) {
+    return '$prefix-${DateTime.now().microsecondsSinceEpoch}';
+  }
+
+  @override
   Widget build(BuildContext context) {
     return FutureBuilder<LibraryData>(
-      future: repository.loadLibrary(),
+      future: _libraryFuture,
       builder: (context, snapshot) {
         final libraryData = snapshot.data ?? LibraryData.empty();
+        final repository = widget.repository;
         final libraryPathFuture = repository is FileLibraryRepository
-            ? (repository as FileLibraryRepository).getLibraryRootPath()
+            ? repository.getLibraryRootPath()
             : Future<String>.value('In-memory preview');
 
         return Scaffold(
@@ -53,15 +188,21 @@ class HomeScreen extends StatelessWidget {
                 },
               ),
               const SizedBox(height: 24),
+              if (libraryData.bookcases.isEmpty) const _EmptyLibraryState(),
               for (final bookcase in libraryData.bookcases)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 16),
-                  child: _BookcaseCard(bookcase: bookcase),
+                  child: _BookcaseCard(
+                    bookcase: bookcase,
+                    onRename: () => _renameBookcase(bookcase),
+                    onDelete: () => _deleteBookcase(bookcase),
+                    onOpen: () => _openBookcase(bookcase),
+                  ),
                 ),
             ],
           ),
           floatingActionButton: FloatingActionButton(
-            onPressed: () {},
+            onPressed: _createBookcase,
             child: const Icon(Icons.add),
           ),
         );
@@ -73,9 +214,15 @@ class HomeScreen extends StatelessWidget {
 class _BookcaseCard extends StatelessWidget {
   const _BookcaseCard({
     required this.bookcase,
+    required this.onRename,
+    required this.onDelete,
+    required this.onOpen,
   });
 
   final Bookcase bookcase;
+  final VoidCallback onRename;
+  final VoidCallback onDelete;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -85,23 +232,79 @@ class _BookcaseCard extends StatelessWidget {
     );
 
     return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      bookcase.name,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  PopupMenuButton<_BookcaseMenuAction>(
+                    onSelected: (action) {
+                      switch (action) {
+                        case _BookcaseMenuAction.rename:
+                          onRename();
+                          break;
+                        case _BookcaseMenuAction.delete:
+                          onDelete();
+                          break;
+                      }
+                    },
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(
+                        value: _BookcaseMenuAction.rename,
+                        child: Text('Renomear'),
+                      ),
+                      PopupMenuItem(
+                        value: _BookcaseMenuAction.delete,
+                        child: Text('Apagar'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text('${bookcase.shelves.length} shelves · $totalBooks books'),
+              const SizedBox(height: 16),
+              for (var index = 0; index < bookcase.shelves.length; index++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _ShelfPreview(
+                    shelfIndex: index,
+                    shelf: bookcase.shelves[index],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyLibraryState extends StatelessWidget {
+  const _EmptyLibraryState();
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(bookcase.name, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            Text('${bookcase.shelves.length} shelves · $totalBooks books'),
-            const SizedBox(height: 16),
-            for (var index = 0; index < bookcase.shelves.length; index++)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: _ShelfPreview(
-                  shelfIndex: index,
-                  shelf: bookcase.shelves[index],
-                ),
-              ),
+          children: const [
+            Text('Ainda não tens bookcases.'),
+            SizedBox(height: 8),
+            Text('Usa o botão + para criar a primeira.'),
           ],
         ),
       ),
@@ -134,4 +337,104 @@ class _ShelfPreview extends StatelessWidget {
       child: Text('Shelf ${shelfIndex + 1}: $preview'),
     );
   }
+}
+
+enum _BookcaseMenuAction { rename, delete }
+
+class _BookcaseDialog extends StatefulWidget {
+  const _BookcaseDialog({
+    required this.title,
+    required this.actionLabel,
+    this.initialName,
+    this.initialShelfCount = 1,
+    this.isShelfCountEnabled = true,
+  });
+
+  final String title;
+  final String actionLabel;
+  final String? initialName;
+  final int initialShelfCount;
+  final bool isShelfCountEnabled;
+
+  @override
+  State<_BookcaseDialog> createState() => _BookcaseDialogState();
+}
+
+class _BookcaseDialogState extends State<_BookcaseDialog> {
+  late final TextEditingController _nameController;
+  late int _shelfCount;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.initialName ?? '');
+    _shelfCount = widget.initialShelfCount;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _nameController,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Nome'),
+          ),
+          const SizedBox(height: 16),
+          Text('Número de shelves: $_shelfCount'),
+          Slider(
+            value: _shelfCount.toDouble(),
+            min: 1,
+            max: 12,
+            divisions: 11,
+            label: '$_shelfCount',
+            onChanged: widget.isShelfCountEnabled
+                ? (value) {
+                    setState(() {
+                      _shelfCount = value.round();
+                    });
+                  }
+                : null,
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final trimmedName = _nameController.text.trim();
+
+            if (trimmedName.isEmpty) {
+              return;
+            }
+
+            Navigator.of(context).pop(
+              _BookcaseFormResult(name: trimmedName, shelfCount: _shelfCount),
+            );
+          },
+          child: Text(widget.actionLabel),
+        ),
+      ],
+    );
+  }
+}
+
+class _BookcaseFormResult {
+  const _BookcaseFormResult({required this.name, required this.shelfCount});
+
+  final String name;
+  final int shelfCount;
 }

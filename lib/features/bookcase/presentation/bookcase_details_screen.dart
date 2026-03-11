@@ -1,0 +1,443 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/models/models.dart';
+import '../../../core/services/library_repository.dart';
+
+class BookcaseDetailsScreen extends StatefulWidget {
+  const BookcaseDetailsScreen({
+    super.key,
+    required this.repository,
+    required this.bookcaseId,
+  });
+
+  final LibraryRepository repository;
+  final String bookcaseId;
+
+  @override
+  State<BookcaseDetailsScreen> createState() => _BookcaseDetailsScreenState();
+}
+
+class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
+  late Future<LibraryData> _libraryFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _libraryFuture = widget.repository.loadLibrary();
+  }
+
+  Future<void> _reloadLibrary() async {
+    setState(() {
+      _libraryFuture = widget.repository.loadLibrary();
+    });
+  }
+
+  Future<void> _addShelf() async {
+    final libraryData = await widget.repository.loadLibrary();
+    final bookcase = _findBookcase(libraryData);
+
+    if (bookcase == null) {
+      return;
+    }
+
+    final updatedBookcase = bookcase.copyWith(
+      shelves: [
+        ...bookcase.shelves,
+        LibraryShelf(
+          id: _generateId('shelf'),
+          books: const [],
+        ),
+      ],
+    );
+
+    await _saveBookcase(libraryData, updatedBookcase);
+  }
+
+  Future<void> _deleteShelf(LibraryShelf shelf, int shelfNumber) async {
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Apagar shelf'),
+        content: Text('Queres apagar a shelf $shelfNumber?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Apagar'),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldDelete != true) {
+      return;
+    }
+
+    final libraryData = await widget.repository.loadLibrary();
+    final bookcase = _findBookcase(libraryData);
+
+    if (bookcase == null) {
+      return;
+    }
+
+    final updatedBookcase = bookcase.copyWith(
+      shelves: bookcase.shelves
+          .where((currentShelf) => currentShelf.id != shelf.id)
+          .toList(),
+    );
+
+    await _saveBookcase(libraryData, updatedBookcase);
+  }
+
+  Future<void> _addBook(LibraryShelf shelf) async {
+    final result = await showDialog<_BookFormResult>(
+      context: context,
+      builder: (context) => const _BookDialog(
+        title: 'Novo livro',
+        actionLabel: 'Adicionar',
+      ),
+    );
+
+    if (result == null) {
+      return;
+    }
+
+    final libraryData = await widget.repository.loadLibrary();
+    final bookcase = _findBookcase(libraryData);
+
+    if (bookcase == null) {
+      return;
+    }
+
+    final updatedShelves = bookcase.shelves
+        .map(
+          (currentShelf) => currentShelf.id == shelf.id
+              ? currentShelf.copyWith(
+                  books: [
+                    ...currentShelf.books,
+                    Book(
+                      id: _generateId('book'),
+                      title: result.title,
+                      author: result.author,
+                      notes: result.notes,
+                    ),
+                  ],
+                )
+              : currentShelf,
+        )
+        .toList();
+
+    await _saveBookcase(
+      libraryData,
+      bookcase.copyWith(shelves: updatedShelves),
+    );
+  }
+
+  Future<void> _deleteBook(LibraryShelf shelf, Book book) async {
+    final libraryData = await widget.repository.loadLibrary();
+    final bookcase = _findBookcase(libraryData);
+
+    if (bookcase == null) {
+      return;
+    }
+
+    final updatedShelves = bookcase.shelves
+        .map(
+          (currentShelf) => currentShelf.id == shelf.id
+              ? currentShelf.copyWith(
+                  books: currentShelf.books
+                      .where((currentBook) => currentBook.id != book.id)
+                      .toList(),
+                )
+              : currentShelf,
+        )
+        .toList();
+
+    await _saveBookcase(
+      libraryData,
+      bookcase.copyWith(shelves: updatedShelves),
+    );
+  }
+
+  Future<void> _saveBookcase(
+    LibraryData libraryData,
+    Bookcase updatedBookcase,
+  ) async {
+    final updatedLibrary = libraryData.copyWith(
+      bookcases: libraryData.bookcases
+          .map(
+            (bookcase) => bookcase.id == updatedBookcase.id
+                ? updatedBookcase
+                : bookcase,
+          )
+          .toList(),
+    );
+
+    await widget.repository.saveLibrary(updatedLibrary);
+    await _reloadLibrary();
+  }
+
+  Bookcase? _findBookcase(LibraryData libraryData) {
+    for (final bookcase in libraryData.bookcases) {
+      if (bookcase.id == widget.bookcaseId) {
+        return bookcase;
+      }
+    }
+
+    return null;
+  }
+
+  String _generateId(String prefix) {
+    return '$prefix-${DateTime.now().microsecondsSinceEpoch}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<LibraryData>(
+      future: _libraryFuture,
+      builder: (context, snapshot) {
+        final libraryData = snapshot.data ?? LibraryData.empty();
+        final bookcase = _findBookcase(libraryData);
+
+        if (bookcase == null) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Bookcase')),
+            body: const Center(
+              child: Text('Bookcase não encontrada.'),
+            ),
+          );
+        }
+
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(bookcase.name),
+          ),
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: _addShelf,
+            icon: const Icon(Icons.view_stream),
+            label: const Text('Adicionar shelf'),
+          ),
+          body: ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              Text(
+                '${bookcase.shelves.length} shelves',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Gerir shelves e começar a organizar livros.',
+                style: Theme.of(context).textTheme.bodyLarge,
+              ),
+              const SizedBox(height: 24),
+              if (bookcase.shelves.isEmpty)
+                const _EmptyBookcaseState(),
+              for (var index = 0; index < bookcase.shelves.length; index++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: _ShelfCard(
+                    shelfNumber: index + 1,
+                    shelf: bookcase.shelves[index],
+                    onAddBook: () => _addBook(bookcase.shelves[index]),
+                    onDeleteShelf: () =>
+                        _deleteShelf(bookcase.shelves[index], index + 1),
+                    onDeleteBook: (book) =>
+                        _deleteBook(bookcase.shelves[index], book),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ShelfCard extends StatelessWidget {
+  const _ShelfCard({
+    required this.shelfNumber,
+    required this.shelf,
+    required this.onAddBook,
+    required this.onDeleteShelf,
+    required this.onDeleteBook,
+  });
+
+  final int shelfNumber;
+  final LibraryShelf shelf;
+  final VoidCallback onAddBook;
+  final VoidCallback onDeleteShelf;
+  final ValueChanged<Book> onDeleteBook;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Shelf $shelfNumber',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                IconButton(
+                  onPressed: onDeleteShelf,
+                  icon: const Icon(Icons.delete_outline),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (shelf.books.isEmpty)
+              const Text('Sem livros nesta shelf.')
+            else
+              for (final book in shelf.books)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(book.title),
+                  subtitle: Text(book.author),
+                  trailing: IconButton(
+                    onPressed: () => onDeleteBook(book),
+                    icon: const Icon(Icons.close),
+                  ),
+                ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: onAddBook,
+              icon: const Icon(Icons.add),
+              label: const Text('Adicionar livro'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyBookcaseState extends StatelessWidget {
+  const _EmptyBookcaseState();
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: const [
+            Text('Ainda não existem shelves nesta bookcase.'),
+            SizedBox(height: 8),
+            Text('Usa o botão para adicionar a primeira shelf.'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BookDialog extends StatefulWidget {
+  const _BookDialog({
+    required this.title,
+    required this.actionLabel,
+  });
+
+  final String title;
+  final String actionLabel;
+
+  @override
+  State<_BookDialog> createState() => _BookDialogState();
+}
+
+class _BookDialogState extends State<_BookDialog> {
+  late final TextEditingController _titleController;
+  late final TextEditingController _authorController;
+  late final TextEditingController _notesController;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleController = TextEditingController();
+    _authorController = TextEditingController();
+    _notesController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _authorController.dispose();
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _titleController,
+              decoration: const InputDecoration(labelText: 'Título'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _authorController,
+              decoration: const InputDecoration(labelText: 'Autor'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _notesController,
+              maxLines: 3,
+              decoration: const InputDecoration(labelText: 'Notas'),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final title = _titleController.text.trim();
+            final author = _authorController.text.trim();
+
+            if (title.isEmpty || author.isEmpty) {
+              return;
+            }
+
+            Navigator.of(context).pop(
+              _BookFormResult(
+                title: title,
+                author: author,
+                notes: _notesController.text.trim(),
+              ),
+            );
+          },
+          child: Text(widget.actionLabel),
+        ),
+      ],
+    );
+  }
+}
+
+class _BookFormResult {
+  const _BookFormResult({
+    required this.title,
+    required this.author,
+    required this.notes,
+  });
+
+  final String title;
+  final String author;
+  final String notes;
+}
