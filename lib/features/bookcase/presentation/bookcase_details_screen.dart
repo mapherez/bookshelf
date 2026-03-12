@@ -21,6 +21,9 @@ class BookcaseDetailsScreen extends StatefulWidget {
 
 class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
   late Future<LibraryData> _libraryFuture;
+  bool _isDraggingBook = false;
+  String? _dragSourceShelfId;
+  String? _draggedBookId;
 
   @override
   void initState() {
@@ -385,83 +388,77 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
     );
   }
 
-  Future<void> _reorderBooksInShelf({
-    required LibraryShelf shelf,
-    required int oldIndex,
-    required int newIndex,
-  }) async {
-    final orderedBooks = [...shelf.activeBooks]
-      ..sort((left, right) => left.position.compareTo(right.position));
-    if (oldIndex < 0 ||
-        oldIndex >= orderedBooks.length ||
-        newIndex < 0 ||
-        newIndex >= orderedBooks.length ||
-        oldIndex == newIndex) {
-      return;
-    }
-
-    final libraryData = await widget.repository.loadLibrary();
-    final bookcase = _findBookcase(libraryData);
-    if (bookcase == null) {
-      return;
-    }
-
-    final reorderedBooks = [...orderedBooks];
-    final movedBook = reorderedBooks.removeAt(oldIndex);
-    reorderedBooks.insert(newIndex, movedBook);
-    final timestamp = _now();
-    final updatedBooks = reorderedBooks.asMap().entries.map((entry) {
-      final currentBook = entry.value;
-      return currentBook.copyWith(position: entry.key);
-    }).toList();
-
-    final updatedShelves = bookcase.shelves.map((currentShelf) {
-      if (currentShelf.id != shelf.id) {
-        return currentShelf;
-      }
-
-      final deletedBooks = currentShelf.books.where((currentBook) => currentBook.isDeleted);
-      return currentShelf.copyWith(
-        books: [
-          ...updatedBooks,
-          ...deletedBooks,
-        ],
-        updatedAt: timestamp,
-        lastModifiedBy: 'local-user',
-      );
-    }).toList();
-
-    await _saveBookcase(
-      libraryData,
-      bookcase.copyWith(
-        shelves: updatedShelves,
-      ),
-    );
-  }
-
   Future<void> _moveBookToShelf({
     required String sourceShelfId,
     required String targetShelfId,
     required String bookId,
+    int? targetIndex,
   }) async {
-    if (sourceShelfId == targetShelfId) {
-      return;
-    }
-
     final libraryData = await widget.repository.loadLibrary();
     final bookcase = _findBookcase(libraryData);
     if (bookcase == null) {
       return;
     }
 
-    final sourceShelf = bookcase.shelves.firstWhere((shelf) => shelf.id == sourceShelfId);
-    final targetShelf = bookcase.shelves.firstWhere((shelf) => shelf.id == targetShelfId);
-    final book = sourceShelf.books.firstWhere((currentBook) => currentBook.id == bookId);
+    final sourceShelf = bookcase.shelves.firstWhere(
+      (shelf) => shelf.id == sourceShelfId,
+    );
+    final targetShelf = bookcase.shelves.firstWhere(
+      (shelf) => shelf.id == targetShelfId,
+    );
+    final book = sourceShelf.books.firstWhere(
+      (currentBook) => currentBook.id == bookId,
+    );
     final timestamp = _now();
+    final sourceActiveBooks = [...sourceShelf.activeBooks]
+      ..sort((left, right) => left.position.compareTo(right.position));
+    final sourceIndex = sourceActiveBooks.indexWhere(
+      (currentBook) => currentBook.id == bookId,
+    );
+
+    if (sourceIndex < 0) {
+      return;
+    }
+
+    if (sourceShelfId == targetShelfId) {
+      final desiredIndex = targetIndex ?? sourceIndex;
+      if (desiredIndex == sourceIndex || desiredIndex == sourceIndex + 1) {
+        return;
+      }
+    }
 
     final updatedShelves = bookcase.shelves.map((currentShelf) {
+      if (currentShelf.id == sourceShelf.id &&
+          currentShelf.id == targetShelf.id) {
+        final candidateBooks = sourceActiveBooks
+            .where((currentBook) => currentBook.id != bookId)
+            .toList();
+        final insertIndex = _normalizedInsertIndex(
+          sourceShelfId: sourceShelfId,
+          targetShelfId: targetShelfId,
+          sourceIndex: sourceIndex,
+          targetIndex: targetIndex,
+          targetLength: sourceActiveBooks.length,
+        );
+        final reorderedBooks = [...candidateBooks];
+        reorderedBooks.insert(insertIndex, book);
+        final updatedBooks = reorderedBooks
+            .asMap()
+            .entries
+            .map((entry) => entry.value.copyWith(position: entry.key))
+            .toList();
+        final deletedBooks = currentShelf.books.where(
+          (currentBook) => currentBook.isDeleted,
+        );
+        return currentShelf.copyWith(
+          books: [...updatedBooks, ...deletedBooks],
+          updatedAt: timestamp,
+          lastModifiedBy: 'local-user',
+        );
+      }
+
       if (currentShelf.id == sourceShelf.id) {
-        final remainingActiveBooks = currentShelf.activeBooks
+        final remainingActiveBooks = sourceActiveBooks
             .where((currentBook) => currentBook.id != bookId)
             .toList()
             .asMap()
@@ -480,14 +477,31 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
       }
 
       if (currentShelf.id == targetShelf.id) {
-        final reorderedBooks = [
-          ...currentShelf.activeBooks,
-          book.copyWith(position: currentShelf.activeBooks.length),
-        ].asMap().entries.map((entry) => entry.value.copyWith(position: entry.key)).toList();
+        final targetActiveBooks = [...targetShelf.activeBooks]
+          ..sort((left, right) => left.position.compareTo(right.position));
+        final insertIndex = _normalizedInsertIndex(
+          sourceShelfId: sourceShelfId,
+          targetShelfId: targetShelfId,
+          sourceIndex: sourceIndex,
+          targetIndex: targetIndex,
+          targetLength: targetActiveBooks.length,
+        );
+        final candidateBooks = sourceShelfId == targetShelfId
+            ? targetActiveBooks
+                  .where((currentBook) => currentBook.id != bookId)
+                  .toList()
+            : targetActiveBooks;
+        final reorderedBooks = [...candidateBooks];
+        reorderedBooks.insert(insertIndex, book);
+        final updatedTargetBooks = reorderedBooks
+            .asMap()
+            .entries
+            .map((entry) => entry.value.copyWith(position: entry.key))
+            .toList();
         final deletedBooks = currentShelf.books.where((currentBook) => currentBook.isDeleted);
         return currentShelf.copyWith(
           books: [
-            ...reorderedBooks,
+            ...updatedTargetBooks,
             ...deletedBooks,
           ],
           updatedAt: timestamp,
@@ -504,6 +518,27 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
         shelves: updatedShelves,
       ),
     );
+  }
+
+  int _normalizedInsertIndex({
+    required String sourceShelfId,
+    required String targetShelfId,
+    required int sourceIndex,
+    required int? targetIndex,
+    required int targetLength,
+  }) {
+    final rawIndex = targetIndex ?? targetLength;
+    if (sourceShelfId != targetShelfId) {
+      return rawIndex.clamp(0, targetLength);
+    }
+
+    final adjustedLength = targetLength - 1;
+    var adjustedIndex = rawIndex;
+    if (rawIndex > sourceIndex) {
+      adjustedIndex = rawIndex - 1;
+    }
+
+    return adjustedIndex.clamp(0, adjustedLength);
   }
 
   int _nextShelfPosition(Bookcase bookcase) {
@@ -612,6 +647,9 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
                     shelfNumber: index + 1,
                     shelf: bookcase.activeShelves[index],
                     displayMode: widget.displayMode,
+                    isDraggingBook: _isDraggingBook,
+                    currentDragSourceShelfId: _dragSourceShelfId,
+                    currentDraggedBookId: _draggedBookId,
                     canMoveUp: index > 0,
                     canMoveDown: index < bookcase.activeShelves.length - 1,
                     onAddBook: () =>
@@ -643,16 +681,32 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
                       book: book,
                       direction: 1,
                     ),
-                    onReorderBooks: (oldIndex, newIndex) => _reorderBooksInShelf(
-                      shelf: bookcase.activeShelves[index],
-                      oldIndex: oldIndex,
-                      newIndex: newIndex,
-                    ),
+                    onBookDragStarted: (payload) {
+                      setState(() {
+                        _isDraggingBook = true;
+                        _dragSourceShelfId = payload.sourceShelfId;
+                        _draggedBookId = payload.bookId;
+                      });
+                    },
+                    onBookDragEnded: () {
+                      setState(() {
+                        _isDraggingBook = false;
+                        _dragSourceShelfId = null;
+                        _draggedBookId = null;
+                      });
+                    },
                     onAcceptDroppedBook: (payload) => _moveBookToShelf(
                       sourceShelfId: payload.sourceShelfId,
                       targetShelfId: bookcase.activeShelves[index].id,
                       bookId: payload.bookId,
                     ),
+                    onInsertDroppedBook: (payload, targetIndex) =>
+                        _moveBookToShelf(
+                          sourceShelfId: payload.sourceShelfId,
+                          targetShelfId: bookcase.activeShelves[index].id,
+                          bookId: payload.bookId,
+                          targetIndex: targetIndex,
+                        ),
                   ),
                 ),
             ],
@@ -668,6 +722,9 @@ class _ShelfCard extends StatelessWidget {
     required this.shelfNumber,
     required this.shelf,
     required this.displayMode,
+    required this.isDraggingBook,
+    required this.currentDragSourceShelfId,
+    required this.currentDraggedBookId,
     required this.canMoveUp,
     required this.canMoveDown,
     required this.onAddBook,
@@ -678,13 +735,18 @@ class _ShelfCard extends StatelessWidget {
     required this.onDeleteBook,
     required this.onMoveBookUp,
     required this.onMoveBookDown,
-    required this.onReorderBooks,
+    required this.onBookDragStarted,
+    required this.onBookDragEnded,
     required this.onAcceptDroppedBook,
+    required this.onInsertDroppedBook,
   });
 
   final int shelfNumber;
   final LibraryShelf shelf;
   final LibraryDisplayMode displayMode;
+  final bool isDraggingBook;
+  final String? currentDragSourceShelfId;
+  final String? currentDraggedBookId;
   final bool canMoveUp;
   final bool canMoveDown;
   final VoidCallback onAddBook;
@@ -695,108 +757,130 @@ class _ShelfCard extends StatelessWidget {
   final ValueChanged<Book> onDeleteBook;
   final ValueChanged<Book> onMoveBookUp;
   final ValueChanged<Book> onMoveBookDown;
-  final Future<void> Function(int oldIndex, int newIndex) onReorderBooks;
+  final ValueChanged<_DraggedBookPayload> onBookDragStarted;
+  final VoidCallback onBookDragEnded;
   final Future<void> Function(_DraggedBookPayload payload) onAcceptDroppedBook;
+  final Future<void> Function(_DraggedBookPayload payload, int targetIndex)
+  onInsertDroppedBook;
 
   @override
   Widget build(BuildContext context) {
-    return DragTarget<_DraggedBookPayload>(
-      onWillAcceptWithDetails: (details) => details.data.sourceShelfId != shelf.id,
-      onAcceptWithDetails: (details) async {
-        await onAcceptDroppedBook(details.data);
-      },
-      builder: (context, candidateData, rejectedData) {
-        final isActiveDropTarget = candidateData.isNotEmpty;
+    final draggedIndex = currentDragSourceShelfId == shelf.id
+        ? shelf.activeBooks.indexWhere((book) => book.id == currentDraggedBookId)
+        : -1;
+    final showTopDropZone =
+        shelf.activeBooks.isEmpty ||
+        currentDragSourceShelfId != shelf.id ||
+        draggedIndex != 0;
+    final showBottomDropZone =
+        shelf.activeBooks.isEmpty ||
+        currentDragSourceShelfId != shelf.id ||
+        draggedIndex != shelf.activeBooks.length - 1;
 
-        return Card(
-          color: isActiveDropTarget ? Colors.blue.shade50 : null,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(
-              color: isActiveDropTarget ? Colors.blue.shade300 : Colors.transparent,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _ShelfHeaderActionsScope(
-                  canMoveUp: canMoveUp,
-                  canMoveDown: canMoveDown,
-                  onMoveUp: onMoveShelfUp,
-                  onMoveDown: onMoveShelfDown,
-                  onDelete: onDeleteShelf,
-                  childBuilder: (context, actions) => Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Shelf $shelfNumber',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                      ),
-                      actions,
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                if (isActiveDropTarget)
-                  Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: Colors.blue.shade100,
-                      borderRadius: BorderRadius.circular(10),
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _ShelfHeaderActionsScope(
+              canMoveUp: canMoveUp,
+              canMoveDown: canMoveDown,
+              onMoveUp: onMoveShelfUp,
+              onMoveDown: onMoveShelfDown,
+              onDelete: onDeleteShelf,
+              childBuilder: (context, actions) => Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Shelf $shelfNumber',
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
-                    child: const Text('Largar livro aqui'),
                   ),
-                if (shelf.activeBooks.isEmpty)
-                  const Text('Sem livros nesta shelf.')
-                else
-                  ReorderableListView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    buildDefaultDragHandles: false,
-                    itemCount: shelf.activeBooks.length,
-                    onReorder: (oldIndex, newIndex) async {
-                      final targetIndex = newIndex > oldIndex ? newIndex - 1 : newIndex;
-                      await onReorderBooks(oldIndex, targetIndex);
-                    },
-                    itemBuilder: (context, index) {
-                      final book = shelf.activeBooks[index];
-                      return Padding(
-                        key: ValueKey(book.id),
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: ReorderableDelayedDragStartListener(
-                          index: index,
-                          child: _BookTile(
-                            book: book,
-                            sourceShelfId: shelf.id,
-                            displayMode: displayMode,
-                            canMoveUp: index > 0,
-                            canMoveDown: index < shelf.activeBooks.length - 1,
-                            onEdit: () => onEditBook(book),
-                            onDelete: () => onDeleteBook(book),
-                            onMoveUp: () => onMoveBookUp(book),
-                            onMoveDown: () => onMoveBookDown(book),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: onAddBook,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Adicionar livro'),
-                ),
-              ],
+                  actions,
+                ],
+              ),
             ),
-          ),
-        );
-      },
+            const SizedBox(height: 12),
+            if (shelf.activeBooks.isEmpty)
+              _BookDropZone(
+                visible: isDraggingBook,
+                canAccept: true,
+                targetShelfId: shelf.id,
+                targetIndex: 0,
+                onAccept: onInsertDroppedBook,
+              )
+            else
+              Column(
+                children: [
+                  if (showTopDropZone)
+                    _BookDropZone(
+                      visible: isDraggingBook,
+                      targetShelfId: shelf.id,
+                      targetIndex: 0,
+                      canAccept: currentDragSourceShelfId != shelf.id || draggedIndex != 0,
+                      onAccept: onInsertDroppedBook,
+                    ),
+                  for (
+                    var index = 0;
+                    index < shelf.activeBooks.length;
+                    index++
+                  ) ...[
+                    if (index > 0 && !_isNoOpDropZone(index, draggedIndex))
+                      _BookDropZone(
+                        visible: isDraggingBook,
+                        targetShelfId: shelf.id,
+                        targetIndex: index,
+                        canAccept: !_isNoOpDropZone(index, draggedIndex),
+                        onAccept: onInsertDroppedBook,
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _BookTile(
+                        book: shelf.activeBooks[index],
+                        sourceShelfId: shelf.id,
+                        displayMode: displayMode,
+                        canMoveUp: index > 0,
+                        canMoveDown: index < shelf.activeBooks.length - 1,
+                        onEdit: () => onEditBook(shelf.activeBooks[index]),
+                        onDelete: () => onDeleteBook(shelf.activeBooks[index]),
+                        onMoveUp: () => onMoveBookUp(shelf.activeBooks[index]),
+                        onMoveDown: () =>
+                            onMoveBookDown(shelf.activeBooks[index]),
+                        onDragStarted: onBookDragStarted,
+                        onDragEnded: onBookDragEnded,
+                      ),
+                    ),
+                  ],
+                  if (showBottomDropZone)
+                    _BookDropZone(
+                      visible: isDraggingBook,
+                      targetShelfId: shelf.id,
+                      targetIndex: shelf.activeBooks.length,
+                      canAccept: currentDragSourceShelfId != shelf.id ||
+                          draggedIndex != shelf.activeBooks.length - 1,
+                      onAccept: onInsertDroppedBook,
+                    ),
+                ],
+              ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: onAddBook,
+              icon: const Icon(Icons.add),
+              label: const Text('Adicionar livro'),
+            ),
+          ],
+        ),
+      ),
     );
+  }
+
+  bool _isNoOpDropZone(int targetIndex, int draggedIndex) {
+    if (draggedIndex < 0) {
+      return false;
+    }
+
+    return targetIndex == draggedIndex || targetIndex == draggedIndex + 1;
   }
 }
 
@@ -901,6 +985,8 @@ class _BookTile extends StatelessWidget {
     required this.onDelete,
     required this.onMoveUp,
     required this.onMoveDown,
+    required this.onDragStarted,
+    required this.onDragEnded,
   });
 
   final Book book;
@@ -912,6 +998,8 @@ class _BookTile extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onMoveUp;
   final VoidCallback onMoveDown;
+  final ValueChanged<_DraggedBookPayload> onDragStarted;
+  final VoidCallback onDragEnded;
 
   @override
   Widget build(BuildContext context) {
@@ -931,6 +1019,8 @@ class _BookTile extends StatelessWidget {
       onMoveDown: onMoveDown,
       onEdit: onEdit,
       onDelete: onDelete,
+      onDragStarted: onDragStarted,
+      onDragEnded: onDragEnded,
       childBuilder: (context, actions) {
         return switch (displayMode) {
           LibraryDisplayMode.cover => ListTile(
@@ -987,6 +1077,8 @@ class _BookTileActionsScope extends StatefulWidget {
     required this.onMoveDown,
     required this.onEdit,
     required this.onDelete,
+    required this.onDragStarted,
+    required this.onDragEnded,
     required this.childBuilder,
   });
 
@@ -997,6 +1089,8 @@ class _BookTileActionsScope extends StatefulWidget {
   final VoidCallback onMoveDown;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final ValueChanged<_DraggedBookPayload> onDragStarted;
+  final VoidCallback onDragEnded;
   final Widget Function(BuildContext context, Widget actions) childBuilder;
 
   @override
@@ -1014,36 +1108,66 @@ class _BookTileActionsScopeState extends State<_BookTileActionsScope> {
       _ => false,
     };
     final showMoveButtons = isTouch || _hovered || _focused;
+    final child = widget.childBuilder(
+      context,
+      _BookActions(
+        dragPayload: widget.dragPayload,
+        showMoveButtons: showMoveButtons,
+        canMoveUp: widget.canMoveUp,
+        canMoveDown: widget.canMoveDown,
+        onMoveUp: widget.onMoveUp,
+        onMoveDown: widget.onMoveDown,
+        onEdit: widget.onEdit,
+        onDelete: widget.onDelete,
+      ),
+    );
 
-    return FocusableActionDetector(
-      onShowFocusHighlight: (value) {
-        setState(() {
-          _focused = value;
-        });
-      },
-      child: MouseRegion(
-        onEnter: (_) {
-          setState(() {
-            _hovered = true;
-          });
-        },
-        onExit: (_) {
-          setState(() {
-            _hovered = false;
-          });
-        },
-        child: widget.childBuilder(
-          context,
-          _BookActions(
-            dragPayload: widget.dragPayload,
-            showMoveButtons: showMoveButtons,
-            canMoveUp: widget.canMoveUp,
-            canMoveDown: widget.canMoveDown,
-            onMoveUp: widget.onMoveUp,
-            onMoveDown: widget.onMoveDown,
-            onEdit: widget.onEdit,
-            onDelete: widget.onDelete,
+    return LongPressDraggable<_DraggedBookPayload>(
+      data: widget.dragPayload,
+      delay: const Duration(milliseconds: 500),
+      onDragStarted: () => widget.onDragStarted(widget.dragPayload),
+      onDragEnd: (_) => widget.onDragEnded(),
+      onDraggableCanceled: (_, _) => widget.onDragEnded(),
+      onDragCompleted: () => widget.onDragEnded(),
+      feedback: Material(
+        color: Colors.transparent,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 220),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.brown.shade200,
+            borderRadius: BorderRadius.circular(10),
+            boxShadow: const [BoxShadow(blurRadius: 8, color: Colors.black26)],
           ),
+          child: Text(
+            widget.dragPayload.title,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w600,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ),
+      childWhenDragging: Opacity(opacity: 0.45, child: child),
+      child: FocusableActionDetector(
+        onShowFocusHighlight: (value) {
+          setState(() {
+            _focused = value;
+          });
+        },
+        child: MouseRegion(
+          onEnter: (_) {
+            setState(() {
+              _hovered = true;
+            });
+          },
+          onExit: (_) {
+            setState(() {
+              _hovered = false;
+            });
+          },
+          child: child,
         ),
       ),
     );
@@ -1120,44 +1244,6 @@ class _BookActions extends StatelessWidget {
             ),
           ],
         ),
-        Draggable<_DraggedBookPayload>(
-          data: dragPayload,
-          feedback: Material(
-            color: Colors.transparent,
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 180),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.brown.shade200,
-                borderRadius: BorderRadius.circular(10),
-                boxShadow: const [
-                  BoxShadow(
-                    blurRadius: 8,
-                    color: Colors.black26,
-                  ),
-                ],
-              ),
-              child: Text(
-                dragPayload.title,
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
-          childWhenDragging: Opacity(
-            opacity: 0.4,
-            child: IconButton(
-              tooltip: 'Mover para outra shelf',
-              onPressed: null,
-              icon: const Icon(Icons.drag_indicator),
-            ),
-          ),
-          child: IconButton(
-            tooltip: 'Mover para outra shelf',
-            onPressed: null,
-            icon: const Icon(Icons.drag_indicator),
-          ),
-        ),
       ],
     );
   }
@@ -1173,6 +1259,55 @@ class _DraggedBookPayload {
   final String bookId;
   final String sourceShelfId;
   final String title;
+}
+
+class _BookDropZone extends StatelessWidget {
+  const _BookDropZone({
+    required this.visible,
+    required this.canAccept,
+    required this.targetShelfId,
+    required this.targetIndex,
+    required this.onAccept,
+  });
+
+  final bool visible;
+  final bool canAccept;
+  final String targetShelfId;
+  final int targetIndex;
+  final Future<void> Function(_DraggedBookPayload payload, int targetIndex)
+  onAccept;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!visible) {
+      return const SizedBox.shrink();
+    }
+
+    return DragTarget<_DraggedBookPayload>(
+      onWillAcceptWithDetails: (details) => canAccept,
+      onAcceptWithDetails: (details) async {
+        await onAccept(details.data, targetIndex);
+      },
+      builder: (context, candidateData, rejectedData) {
+        final isActive = candidateData.isNotEmpty;
+
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          height: isActive ? 72 : 10,
+          margin: const EdgeInsets.only(bottom: 4),
+          decoration: BoxDecoration(
+            color: isActive
+                ? Colors.blue.shade100
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isActive ? Colors.blue.shade300 : Colors.transparent,
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _BookCoverPlaceholder extends StatelessWidget {
