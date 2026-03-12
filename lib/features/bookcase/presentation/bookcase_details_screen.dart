@@ -8,19 +8,24 @@ class BookcaseDetailsScreen extends StatefulWidget {
     super.key,
     required this.repository,
     required this.bookcaseId,
-    required this.displayMode,
   });
 
   final LibraryRepository repository;
   final String bookcaseId;
-  final LibraryDisplayMode displayMode;
 
   @override
   State<BookcaseDetailsScreen> createState() => _BookcaseDetailsScreenState();
 }
 
+enum BookcaseDetailViewMode {
+  list,
+  cover,
+  spine,
+}
+
 class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
   late Future<LibraryData> _libraryFuture;
+  BookcaseDetailViewMode _viewMode = BookcaseDetailViewMode.list;
   bool _isDraggingBook = false;
   String? _dragSourceShelfId;
   String? _draggedBookId;
@@ -628,13 +633,47 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
           body: ListView(
             padding: const EdgeInsets.all(24),
             children: [
-              Text(
-                '${bookcase.activeShelves.length} shelves',
-                style: Theme.of(context).textTheme.titleLarge,
+              Wrap(
+                runSpacing: 12,
+                spacing: 16,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    '${bookcase.activeShelves.length} shelves',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  SegmentedButton<BookcaseDetailViewMode>(
+                    segments: const [
+                      ButtonSegment(
+                        value: BookcaseDetailViewMode.list,
+                        label: Text('List'),
+                        icon: Icon(Icons.view_list),
+                      ),
+                      ButtonSegment(
+                        value: BookcaseDetailViewMode.cover,
+                        label: Text('Cover'),
+                        icon: Icon(Icons.photo_library_outlined),
+                      ),
+                      ButtonSegment(
+                        value: BookcaseDetailViewMode.spine,
+                        label: Text('Spine'),
+                        icon: Icon(Icons.view_week_outlined),
+                      ),
+                    ],
+                    selected: {_viewMode},
+                    onSelectionChanged: (selection) {
+                      setState(() {
+                        _viewMode = selection.first;
+                      });
+                    },
+                  ),
+                ],
               ),
               const SizedBox(height: 8),
               Text(
-                'Gerir shelves e começar a organizar livros.',
+                _viewMode == BookcaseDetailViewMode.list
+                    ? 'Gerir shelves e começar a organizar livros.'
+                    : 'Navegar pelos livros shelf a shelf.',
                 style: Theme.of(context).textTheme.bodyLarge,
               ),
               const SizedBox(height: 24),
@@ -646,7 +685,7 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
                   child: _ShelfCard(
                     shelfNumber: index + 1,
                     shelf: bookcase.activeShelves[index],
-                    displayMode: widget.displayMode,
+                    viewMode: _viewMode,
                     isDraggingBook: _isDraggingBook,
                     currentDragSourceShelfId: _dragSourceShelfId,
                     currentDraggedBookId: _draggedBookId,
@@ -695,11 +734,6 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
                         _draggedBookId = null;
                       });
                     },
-                    onAcceptDroppedBook: (payload) => _moveBookToShelf(
-                      sourceShelfId: payload.sourceShelfId,
-                      targetShelfId: bookcase.activeShelves[index].id,
-                      bookId: payload.bookId,
-                    ),
                     onInsertDroppedBook: (payload, targetIndex) =>
                         _moveBookToShelf(
                           sourceShelfId: payload.sourceShelfId,
@@ -721,7 +755,7 @@ class _ShelfCard extends StatelessWidget {
   const _ShelfCard({
     required this.shelfNumber,
     required this.shelf,
-    required this.displayMode,
+    required this.viewMode,
     required this.isDraggingBook,
     required this.currentDragSourceShelfId,
     required this.currentDraggedBookId,
@@ -737,13 +771,12 @@ class _ShelfCard extends StatelessWidget {
     required this.onMoveBookDown,
     required this.onBookDragStarted,
     required this.onBookDragEnded,
-    required this.onAcceptDroppedBook,
     required this.onInsertDroppedBook,
   });
 
   final int shelfNumber;
   final LibraryShelf shelf;
-  final LibraryDisplayMode displayMode;
+  final BookcaseDetailViewMode viewMode;
   final bool isDraggingBook;
   final String? currentDragSourceShelfId;
   final String? currentDraggedBookId;
@@ -759,24 +792,11 @@ class _ShelfCard extends StatelessWidget {
   final ValueChanged<Book> onMoveBookDown;
   final ValueChanged<_DraggedBookPayload> onBookDragStarted;
   final VoidCallback onBookDragEnded;
-  final Future<void> Function(_DraggedBookPayload payload) onAcceptDroppedBook;
   final Future<void> Function(_DraggedBookPayload payload, int targetIndex)
   onInsertDroppedBook;
 
   @override
   Widget build(BuildContext context) {
-    final draggedIndex = currentDragSourceShelfId == shelf.id
-        ? shelf.activeBooks.indexWhere((book) => book.id == currentDraggedBookId)
-        : -1;
-    final showTopDropZone =
-        shelf.activeBooks.isEmpty ||
-        currentDragSourceShelfId != shelf.id ||
-        draggedIndex != 0;
-    final showBottomDropZone =
-        shelf.activeBooks.isEmpty ||
-        currentDragSourceShelfId != shelf.id ||
-        draggedIndex != shelf.activeBooks.length - 1;
-
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -802,67 +822,57 @@ class _ShelfCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            if (shelf.activeBooks.isEmpty)
-              _BookDropZone(
-                visible: isDraggingBook,
-                canAccept: true,
-                targetShelfId: shelf.id,
-                targetIndex: 0,
-                onAccept: onInsertDroppedBook,
-              )
-            else
-              Column(
-                children: [
-                  if (showTopDropZone)
-                    _BookDropZone(
-                      visible: isDraggingBook,
-                      targetShelfId: shelf.id,
-                      targetIndex: 0,
-                      canAccept: currentDragSourceShelfId != shelf.id || draggedIndex != 0,
-                      onAccept: onInsertDroppedBook,
-                    ),
-                  for (
-                    var index = 0;
-                    index < shelf.activeBooks.length;
-                    index++
-                  ) ...[
-                    if (index > 0 && !_isNoOpDropZone(index, draggedIndex))
-                      _BookDropZone(
-                        visible: isDraggingBook,
-                        targetShelfId: shelf.id,
-                        targetIndex: index,
-                        canAccept: !_isNoOpDropZone(index, draggedIndex),
-                        onAccept: onInsertDroppedBook,
-                      ),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: _BookTile(
-                        book: shelf.activeBooks[index],
-                        sourceShelfId: shelf.id,
-                        displayMode: displayMode,
-                        canMoveUp: index > 0,
-                        canMoveDown: index < shelf.activeBooks.length - 1,
-                        onEdit: () => onEditBook(shelf.activeBooks[index]),
-                        onDelete: () => onDeleteBook(shelf.activeBooks[index]),
-                        onMoveUp: () => onMoveBookUp(shelf.activeBooks[index]),
-                        onMoveDown: () =>
-                            onMoveBookDown(shelf.activeBooks[index]),
-                        onDragStarted: onBookDragStarted,
-                        onDragEnded: onBookDragEnded,
-                      ),
-                    ),
-                  ],
-                  if (showBottomDropZone)
-                    _BookDropZone(
-                      visible: isDraggingBook,
-                      targetShelfId: shelf.id,
-                      targetIndex: shelf.activeBooks.length,
-                      canAccept: currentDragSourceShelfId != shelf.id ||
-                          draggedIndex != shelf.activeBooks.length - 1,
-                      onAccept: onInsertDroppedBook,
-                    ),
-                ],
-              ),
+            switch (viewMode) {
+              BookcaseDetailViewMode.list => _ShelfBookList(
+                  shelf: shelf,
+                  isDraggingBook: isDraggingBook,
+                  currentDragSourceShelfId: currentDragSourceShelfId,
+                  currentDraggedBookId: currentDraggedBookId,
+                  onEditBook: onEditBook,
+                  onDeleteBook: onDeleteBook,
+                  onMoveBookUp: onMoveBookUp,
+                  onMoveBookDown: onMoveBookDown,
+                  onBookDragStarted: onBookDragStarted,
+                  onBookDragEnded: onBookDragEnded,
+                  onInsertDroppedBook: onInsertDroppedBook,
+                ),
+              BookcaseDetailViewMode.cover => _ShelfVisualBooksRow(
+                  shelf: shelf,
+                  books: shelf.activeBooks,
+                  isDraggingBook: isDraggingBook,
+                  currentDragSourceShelfId: currentDragSourceShelfId,
+                  currentDraggedBookId: currentDraggedBookId,
+                  onBookDragStarted: onBookDragStarted,
+                  onBookDragEnded: onBookDragEnded,
+                  onInsertDroppedBook: onInsertDroppedBook,
+                  emptyLabel: 'Ainda não existem livros nesta shelf.',
+                  itemBuilder: (book) => _VisualBookCoverTile(
+                    book: book,
+                    sourceShelfId: shelf.id,
+                    onTap: () => onEditBook(book),
+                    onDragStarted: onBookDragStarted,
+                    onDragEnded: onBookDragEnded,
+                  ),
+                ),
+              BookcaseDetailViewMode.spine => _ShelfVisualBooksRow(
+                  shelf: shelf,
+                  books: shelf.activeBooks,
+                  isDraggingBook: isDraggingBook,
+                  currentDragSourceShelfId: currentDragSourceShelfId,
+                  currentDraggedBookId: currentDraggedBookId,
+                  onBookDragStarted: onBookDragStarted,
+                  onBookDragEnded: onBookDragEnded,
+                  onInsertDroppedBook: onInsertDroppedBook,
+                  emptyLabel: 'Ainda não existem livros nesta shelf.',
+                  itemBuilder: (book) => _VisualBookSpineTile(
+                    book: book,
+                    sourceShelfId: shelf.id,
+                    onTap: () => onEditBook(book),
+                    onDragStarted: onBookDragStarted,
+                    onDragEnded: onBookDragEnded,
+                  ),
+                ),
+            },
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: onAddBook,
@@ -871,6 +881,211 @@ class _ShelfCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+}
+
+class _ShelfBookList extends StatelessWidget {
+  const _ShelfBookList({
+    required this.shelf,
+    required this.isDraggingBook,
+    required this.currentDragSourceShelfId,
+    required this.currentDraggedBookId,
+    required this.onEditBook,
+    required this.onDeleteBook,
+    required this.onMoveBookUp,
+    required this.onMoveBookDown,
+    required this.onBookDragStarted,
+    required this.onBookDragEnded,
+    required this.onInsertDroppedBook,
+  });
+
+  final LibraryShelf shelf;
+  final bool isDraggingBook;
+  final String? currentDragSourceShelfId;
+  final String? currentDraggedBookId;
+  final ValueChanged<Book> onEditBook;
+  final ValueChanged<Book> onDeleteBook;
+  final ValueChanged<Book> onMoveBookUp;
+  final ValueChanged<Book> onMoveBookDown;
+  final ValueChanged<_DraggedBookPayload> onBookDragStarted;
+  final VoidCallback onBookDragEnded;
+  final Future<void> Function(_DraggedBookPayload payload, int targetIndex)
+      onInsertDroppedBook;
+
+  @override
+  Widget build(BuildContext context) {
+    final draggedIndex = currentDragSourceShelfId == shelf.id
+        ? shelf.activeBooks.indexWhere((book) => book.id == currentDraggedBookId)
+        : -1;
+    final showTopDropZone =
+        shelf.activeBooks.isEmpty ||
+        currentDragSourceShelfId != shelf.id ||
+        draggedIndex != 0;
+    final showBottomDropZone =
+        shelf.activeBooks.isEmpty ||
+        currentDragSourceShelfId != shelf.id ||
+        draggedIndex != shelf.activeBooks.length - 1;
+
+    if (shelf.activeBooks.isEmpty) {
+      return _BookDropZone(
+        visible: isDraggingBook,
+        canAccept: true,
+        targetShelfId: shelf.id,
+        targetIndex: 0,
+        onAccept: onInsertDroppedBook,
+      );
+    }
+
+    return Column(
+      children: [
+        if (showTopDropZone)
+          _BookDropZone(
+            visible: isDraggingBook,
+            targetShelfId: shelf.id,
+            targetIndex: 0,
+            canAccept: currentDragSourceShelfId != shelf.id || draggedIndex != 0,
+            onAccept: onInsertDroppedBook,
+          ),
+        for (var index = 0; index < shelf.activeBooks.length; index++) ...[
+          if (index > 0 && !_isNoOpDropZone(index, draggedIndex))
+            _BookDropZone(
+              visible: isDraggingBook,
+              targetShelfId: shelf.id,
+              targetIndex: index,
+              canAccept: !_isNoOpDropZone(index, draggedIndex),
+              onAccept: onInsertDroppedBook,
+            ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _BookTile(
+              book: shelf.activeBooks[index],
+              sourceShelfId: shelf.id,
+              canMoveUp: index > 0,
+              canMoveDown: index < shelf.activeBooks.length - 1,
+              onEdit: () => onEditBook(shelf.activeBooks[index]),
+              onDelete: () => onDeleteBook(shelf.activeBooks[index]),
+              onMoveUp: () => onMoveBookUp(shelf.activeBooks[index]),
+              onMoveDown: () => onMoveBookDown(shelf.activeBooks[index]),
+              onDragStarted: onBookDragStarted,
+              onDragEnded: onBookDragEnded,
+            ),
+          ),
+        ],
+        if (showBottomDropZone)
+          _BookDropZone(
+            visible: isDraggingBook,
+            targetShelfId: shelf.id,
+            targetIndex: shelf.activeBooks.length,
+            canAccept: currentDragSourceShelfId != shelf.id ||
+                draggedIndex != shelf.activeBooks.length - 1,
+            onAccept: onInsertDroppedBook,
+          ),
+      ],
+    );
+  }
+
+  bool _isNoOpDropZone(int targetIndex, int draggedIndex) {
+    if (draggedIndex < 0) {
+      return false;
+    }
+
+    return targetIndex == draggedIndex || targetIndex == draggedIndex + 1;
+  }
+}
+
+class _ShelfVisualBooksRow extends StatelessWidget {
+  const _ShelfVisualBooksRow({
+    required this.shelf,
+    required this.books,
+    required this.isDraggingBook,
+    required this.currentDragSourceShelfId,
+    required this.currentDraggedBookId,
+    required this.onBookDragStarted,
+    required this.onBookDragEnded,
+    required this.onInsertDroppedBook,
+    required this.emptyLabel,
+    required this.itemBuilder,
+  });
+
+  final LibraryShelf shelf;
+  final List<Book> books;
+  final bool isDraggingBook;
+  final String? currentDragSourceShelfId;
+  final String? currentDraggedBookId;
+  final ValueChanged<_DraggedBookPayload> onBookDragStarted;
+  final VoidCallback onBookDragEnded;
+  final Future<void> Function(_DraggedBookPayload payload, int targetIndex)
+      onInsertDroppedBook;
+  final String emptyLabel;
+  final Widget Function(Book book) itemBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final draggedIndex = currentDragSourceShelfId == shelf.id
+        ? books.indexWhere((book) => book.id == currentDraggedBookId)
+        : -1;
+    final showLeadingDropZone =
+        books.isEmpty ||
+        currentDragSourceShelfId != shelf.id ||
+        draggedIndex != 0;
+    final showTrailingDropZone =
+        books.isEmpty ||
+        currentDragSourceShelfId != shelf.id ||
+        draggedIndex != books.length - 1;
+
+    if (books.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            emptyLabel,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          _HorizontalBookDropZone(
+            visible: isDraggingBook,
+            canAccept: true,
+            targetIndex: 0,
+            onAccept: onInsertDroppedBook,
+          ),
+        ],
+      );
+    }
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          if (showLeadingDropZone)
+            _HorizontalBookDropZone(
+              visible: isDraggingBook,
+              targetIndex: 0,
+              canAccept:
+                  currentDragSourceShelfId != shelf.id || draggedIndex != 0,
+              onAccept: onInsertDroppedBook,
+            ),
+          for (var index = 0; index < books.length; index++) ...[
+            if (index > 0 && !_isNoOpDropZone(index, draggedIndex))
+              _HorizontalBookDropZone(
+                visible: isDraggingBook,
+                targetIndex: index,
+                canAccept: !_isNoOpDropZone(index, draggedIndex),
+                onAccept: onInsertDroppedBook,
+              ),
+            itemBuilder(books[index]),
+            if (index < books.length - 1) const SizedBox(width: 12),
+          ],
+          if (showTrailingDropZone)
+            _HorizontalBookDropZone(
+              visible: isDraggingBook,
+              targetIndex: books.length,
+              canAccept: currentDragSourceShelfId != shelf.id ||
+                  draggedIndex != books.length - 1,
+              onAccept: onInsertDroppedBook,
+            ),
+        ],
       ),
     );
   }
@@ -978,7 +1193,6 @@ class _BookTile extends StatelessWidget {
   const _BookTile({
     required this.book,
     required this.sourceShelfId,
-    required this.displayMode,
     required this.canMoveUp,
     required this.canMoveDown,
     required this.onEdit,
@@ -991,7 +1205,6 @@ class _BookTile extends StatelessWidget {
 
   final Book book;
   final String sourceShelfId;
-  final LibraryDisplayMode displayMode;
   final bool canMoveUp;
   final bool canMoveDown;
   final VoidCallback onEdit;
@@ -1022,47 +1235,37 @@ class _BookTile extends StatelessWidget {
       onDragStarted: onDragStarted,
       onDragEnded: onDragEnded,
       childBuilder: (context, actions) {
-        return switch (displayMode) {
-          LibraryDisplayMode.cover => ListTile(
-              contentPadding: EdgeInsets.zero,
-              onTap: onEdit,
-              leading: _BookCoverPlaceholder(title: book.title),
-              title: Text(book.title),
-              subtitle: Text(subtitle),
-              trailing: actions,
-            ),
-          LibraryDisplayMode.spine => InkWell(
-              onTap: onEdit,
-              borderRadius: BorderRadius.circular(12),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _BookSpinePlaceholder(title: book.title),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              book.title,
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(subtitle),
-                          ],
+        return InkWell(
+          onTap: onEdit,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _BookCoverPlaceholder(title: book.title),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          book.title,
+                          style: Theme.of(context).textTheme.titleMedium,
                         ),
-                      ),
+                        const SizedBox(height: 4),
+                        Text(subtitle),
+                      ],
                     ),
-                    actions,
-                  ],
+                  ),
                 ),
-              ),
+                actions,
+              ],
             ),
-        };
+          ),
+        );
       },
     );
   }
@@ -1111,7 +1314,6 @@ class _BookTileActionsScopeState extends State<_BookTileActionsScope> {
     final child = widget.childBuilder(
       context,
       _BookActions(
-        dragPayload: widget.dragPayload,
         showMoveButtons: showMoveButtons,
         canMoveUp: widget.canMoveUp,
         canMoveDown: widget.canMoveDown,
@@ -1176,7 +1378,6 @@ class _BookTileActionsScopeState extends State<_BookTileActionsScope> {
 
 class _BookActions extends StatelessWidget {
   const _BookActions({
-    required this.dragPayload,
     required this.showMoveButtons,
     required this.canMoveUp,
     required this.canMoveDown,
@@ -1186,7 +1387,6 @@ class _BookActions extends StatelessWidget {
     required this.onDelete,
   });
 
-  final _DraggedBookPayload dragPayload;
   final bool showMoveButtons;
   final bool canMoveUp;
   final bool canMoveDown;
@@ -1249,6 +1449,144 @@ class _BookActions extends StatelessWidget {
   }
 }
 
+class _VisualBookCoverTile extends StatelessWidget {
+  const _VisualBookCoverTile({
+    required this.book,
+    required this.sourceShelfId,
+    required this.onTap,
+    required this.onDragStarted,
+    required this.onDragEnded,
+  });
+
+  final Book book;
+  final String sourceShelfId;
+  final VoidCallback onTap;
+  final ValueChanged<_DraggedBookPayload> onDragStarted;
+  final VoidCallback onDragEnded;
+
+  @override
+  Widget build(BuildContext context) {
+    return _VisualBookDragTile(
+      dragPayload: _DraggedBookPayload(
+        bookId: book.id,
+        sourceShelfId: sourceShelfId,
+        title: book.title,
+      ),
+      onTap: onTap,
+      onDragStarted: onDragStarted,
+      onDragEnded: onDragEnded,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _BookCoverPlaceholder(title: book.title),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: 72,
+              child: Text(
+                book.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _VisualBookSpineTile extends StatelessWidget {
+  const _VisualBookSpineTile({
+    required this.book,
+    required this.sourceShelfId,
+    required this.onTap,
+    required this.onDragStarted,
+    required this.onDragEnded,
+  });
+
+  final Book book;
+  final String sourceShelfId;
+  final VoidCallback onTap;
+  final ValueChanged<_DraggedBookPayload> onDragStarted;
+  final VoidCallback onDragEnded;
+
+  @override
+  Widget build(BuildContext context) {
+    return _VisualBookDragTile(
+      dragPayload: _DraggedBookPayload(
+        bookId: book.id,
+        sourceShelfId: sourceShelfId,
+        title: book.title,
+      ),
+      onTap: onTap,
+      onDragStarted: onDragStarted,
+      onDragEnded: onDragEnded,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: _BookSpinePlaceholder(title: book.title),
+      ),
+    );
+  }
+}
+
+class _VisualBookDragTile extends StatelessWidget {
+  const _VisualBookDragTile({
+    required this.dragPayload,
+    required this.onTap,
+    required this.onDragStarted,
+    required this.onDragEnded,
+    required this.child,
+  });
+
+  final _DraggedBookPayload dragPayload;
+  final VoidCallback onTap;
+  final ValueChanged<_DraggedBookPayload> onDragStarted;
+  final VoidCallback onDragEnded;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return LongPressDraggable<_DraggedBookPayload>(
+      data: dragPayload,
+      delay: const Duration(milliseconds: 500),
+      onDragStarted: () => onDragStarted(dragPayload),
+      onDragEnd: (_) => onDragEnded(),
+      onDraggableCanceled: (_, _) => onDragEnded(),
+      onDragCompleted: () => onDragEnded(),
+      feedback: Material(
+        color: Colors.transparent,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 220),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.brown.shade200,
+            borderRadius: BorderRadius.circular(10),
+            boxShadow: const [BoxShadow(blurRadius: 8, color: Colors.black26)],
+          ),
+          child: Text(
+            dragPayload.title,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w600,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ),
+      childWhenDragging: Opacity(opacity: 0.45, child: child),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: child,
+      ),
+    );
+  }
+}
+
 class _DraggedBookPayload {
   const _DraggedBookPayload({
     required this.bookId,
@@ -1299,6 +1637,52 @@ class _BookDropZone extends StatelessWidget {
             color: isActive
                 ? Colors.blue.shade100
                 : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isActive ? Colors.blue.shade300 : Colors.transparent,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _HorizontalBookDropZone extends StatelessWidget {
+  const _HorizontalBookDropZone({
+    required this.visible,
+    required this.canAccept,
+    required this.targetIndex,
+    required this.onAccept,
+  });
+
+  final bool visible;
+  final bool canAccept;
+  final int targetIndex;
+  final Future<void> Function(_DraggedBookPayload payload, int targetIndex)
+      onAccept;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!visible) {
+      return const SizedBox.shrink();
+    }
+
+    return DragTarget<_DraggedBookPayload>(
+      onWillAcceptWithDetails: (details) => canAccept,
+      onAcceptWithDetails: (details) async {
+        await onAccept(details.data, targetIndex);
+      },
+      builder: (context, candidateData, rejectedData) {
+        final isActive = candidateData.isNotEmpty;
+
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          width: isActive ? 56 : 10,
+          height: 112,
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(
+            color: isActive ? Colors.blue.shade100 : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: isActive ? Colors.blue.shade300 : Colors.transparent,
