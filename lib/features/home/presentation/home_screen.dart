@@ -99,6 +99,21 @@ class _HomeScreenState extends State<HomeScreen> {
     await _loadSyncSnapshot();
   }
 
+  Future<void> _simulateRemoteBookEdit() async {
+    await widget.syncEngine.simulateRemoteBookEdit();
+    await _loadSyncSnapshot();
+  }
+
+  Future<void> _simulateRemoteBookDelete() async {
+    await widget.syncEngine.simulateRemoteBookDelete();
+    await _loadSyncSnapshot();
+  }
+
+  Future<void> _simulateRemoteShelfReorder() async {
+    await widget.syncEngine.simulateRemoteShelfReorder();
+    await _loadSyncSnapshot();
+  }
+
   Future<void> _resolveConflict() async {
     final resolution = await showDialog<ConflictResolution>(
       context: context,
@@ -145,6 +160,7 @@ class _HomeScreenState extends State<HomeScreen> {
       (index) => LibraryShelf(
         id: _generateId('shelf-$index'),
         books: const [],
+        position: index,
         updatedAt: timestamp,
         lastModifiedBy: 'local-user',
       ),
@@ -363,6 +379,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
                 onResolveConflict: _resolveConflict,
                 onSimulateRemoteChange: _simulateRemoteChange,
+                onSimulateRemoteBookEdit: _simulateRemoteBookEdit,
+                onSimulateRemoteBookDelete: _simulateRemoteBookDelete,
+                onSimulateRemoteShelfReorder: _simulateRemoteShelfReorder,
               ),
               const SizedBox(height: 24),
               TextField(
@@ -696,6 +715,9 @@ class _SyncSection extends StatelessWidget {
     required this.onSync,
     required this.onResolveConflict,
     required this.onSimulateRemoteChange,
+    required this.onSimulateRemoteBookEdit,
+    required this.onSimulateRemoteBookDelete,
+    required this.onSimulateRemoteShelfReorder,
   });
 
   final SyncReport? report;
@@ -705,6 +727,9 @@ class _SyncSection extends StatelessWidget {
   final VoidCallback onSync;
   final VoidCallback onResolveConflict;
   final VoidCallback onSimulateRemoteChange;
+  final VoidCallback onSimulateRemoteBookEdit;
+  final VoidCallback onSimulateRemoteBookDelete;
+  final VoidCallback onSimulateRemoteShelfReorder;
 
   @override
   Widget build(BuildContext context) {
@@ -738,7 +763,71 @@ class _SyncSection extends StatelessWidget {
             if (report?.hasConflicts == true) ...[
               const SizedBox(height: 8),
               for (final conflict in report!.conflicts)
-                Text('- ${conflict.description}'),
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.shade50,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.orange.shade200),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _ConflictTypeChip(entityType: conflict.entityType),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _conflictTitle(conflict),
+                                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _conflictSubtitle(conflict),
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      _ConflictRecommendationBanner(conflict: conflict),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _ConflictVersionCard(
+                              title: 'Local',
+                              value: conflict.localLabel,
+                              updatedAt: conflict.localUpdatedAt,
+                              color: Colors.blue.shade50,
+                              borderColor: Colors.blue.shade200,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _ConflictVersionCard(
+                              title: 'Remoto',
+                              value: conflict.remoteLabel,
+                              updatedAt: conflict.remoteUpdatedAt,
+                              color: Colors.green.shade50,
+                              borderColor: Colors.green.shade200,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
             ],
             const SizedBox(height: 12),
             Wrap(
@@ -762,6 +851,18 @@ class _SyncSection extends StatelessWidget {
                   onPressed: syncing ? null : onSimulateRemoteChange,
                   child: const Text('Simular remoto'),
                 ),
+                TextButton(
+                  onPressed: syncing ? null : onSimulateRemoteBookEdit,
+                  child: const Text('Simular livro remoto'),
+                ),
+                TextButton(
+                  onPressed: syncing ? null : onSimulateRemoteBookDelete,
+                  child: const Text('Simular delete remoto'),
+                ),
+                TextButton(
+                  onPressed: syncing ? null : onSimulateRemoteShelfReorder,
+                  child: const Text('Simular ordem shelf'),
+                ),
               ],
             ),
           ],
@@ -769,6 +870,160 @@ class _SyncSection extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ConflictTypeChip extends StatelessWidget {
+  const _ConflictTypeChip({
+    required this.entityType,
+  });
+
+  final String entityType;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = switch (entityType) {
+      'book' => 'Livro',
+      'shelf' => 'Shelf',
+      'bookcase' => 'Bookcase',
+      _ => entityType,
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.orange.shade100,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+}
+
+class _ConflictRecommendationBanner extends StatelessWidget {
+  const _ConflictRecommendationBanner({
+    required this.conflict,
+  });
+
+  final SyncConflict conflict;
+
+  @override
+  Widget build(BuildContext context) {
+    final recommendation = _recommendedSide(conflict);
+    final text = switch (recommendation) {
+      _ConflictSide.local =>
+        'Sugestão: manter a versão local, porque é a mais recente.',
+      _ConflictSide.remote =>
+        'Sugestão: usar a versão remota, porque é a mais recente.',
+      _ConflictSide.none =>
+        'As duas versões parecem equivalentes. Escolhe a que fizer mais sentido.',
+    };
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.orange.shade100,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+    );
+  }
+}
+
+class _ConflictVersionCard extends StatelessWidget {
+  const _ConflictVersionCard({
+    required this.title,
+    required this.value,
+    required this.updatedAt,
+    required this.color,
+    required this.borderColor,
+  });
+
+  final String title;
+  final String value;
+  final DateTime? updatedAt;
+  final Color color;
+  final Color borderColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Atualizado: ${_formatShortDate(updatedAt)}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+enum _ConflictSide { local, remote, none }
+
+String _conflictTitle(SyncConflict conflict) {
+  return switch (conflict.entityType) {
+    'book' => 'Conflito num livro',
+    'shelf' => 'Conflito numa shelf',
+    'bookcase' => 'Conflito numa bookcase',
+    _ => 'Conflito de sincronização',
+  };
+}
+
+String _conflictSubtitle(SyncConflict conflict) {
+  return switch (conflict.entityType) {
+    'book' => 'Os dados deste livro foram alterados em dois sítios.',
+    'shelf' => 'A ordem ou composição desta shelf mudou em dois sítios.',
+    'bookcase' => 'A estrutura desta bookcase mudou em dois sítios.',
+    _ => conflict.description,
+  };
+}
+
+_ConflictSide _recommendedSide(SyncConflict conflict) {
+  final localUpdatedAt = conflict.localUpdatedAt;
+  final remoteUpdatedAt = conflict.remoteUpdatedAt;
+
+  if (localUpdatedAt == null || remoteUpdatedAt == null) {
+    return _ConflictSide.none;
+  }
+
+  if (localUpdatedAt.isAfter(remoteUpdatedAt)) {
+    return _ConflictSide.local;
+  }
+
+  if (remoteUpdatedAt.isAfter(localUpdatedAt)) {
+    return _ConflictSide.remote;
+  }
+
+  return _ConflictSide.none;
 }
 
 String _formatMetadata(SyncMetadata? metadata) {
@@ -787,6 +1042,19 @@ String _formatDate(DateTime? value) {
   }
 
   return value.toIso8601String();
+}
+
+String _formatShortDate(DateTime? value) {
+  if (value == null) {
+    return 'n/a';
+  }
+
+  final local = value.toLocal();
+  final month = local.month.toString().padLeft(2, '0');
+  final day = local.day.toString().padLeft(2, '0');
+  final hour = local.hour.toString().padLeft(2, '0');
+  final minute = local.minute.toString().padLeft(2, '0');
+  return '$day/$month ${local.year} · $hour:$minute';
 }
 
 enum _BookcaseMenuAction { rename, delete }

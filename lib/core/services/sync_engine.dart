@@ -20,11 +20,19 @@ class SyncConflict {
     required this.entityType,
     required this.entityId,
     required this.description,
+    required this.localUpdatedAt,
+    required this.remoteUpdatedAt,
+    required this.localLabel,
+    required this.remoteLabel,
   });
 
   final String entityType;
   final String entityId;
   final String description;
+  final DateTime? localUpdatedAt;
+  final DateTime? remoteUpdatedAt;
+  final String localLabel;
+  final String remoteLabel;
 }
 
 class SyncReport {
@@ -181,30 +189,12 @@ class SyncEngine {
         continue;
       }
 
-      final localChanged =
-          baseline == null || localBookcase.updatedAt.isAfter(baseline);
-      final remoteChanged =
-          baseline == null || remoteBookcase.updatedAt.isAfter(baseline);
       final mergedBookcase = _mergeBookcase(
         local: localBookcase,
         remote: remoteBookcase,
         baseline: baseline,
         conflicts: conflicts,
       );
-
-      if (localChanged &&
-          remoteChanged &&
-          !_sameBookcase(localBookcase, remoteBookcase) &&
-          mergedBookcase.name == localBookcase.name &&
-          mergedBookcase.name == remoteBookcase.name) {
-        conflicts.add(
-          SyncConflict(
-            entityType: 'bookcase',
-            entityId: id,
-            description: 'Both local and remote changed "${localBookcase.name}".',
-          ),
-        );
-      }
 
       mergedBookcases.add(mergedBookcase);
     }
@@ -240,7 +230,7 @@ class SyncEngine {
     required DateTime? baseline,
     required List<SyncConflict> conflicts,
   }) {
-    final mergedShelves = <LibraryShelf>[];
+    final mergedShelves = <String, LibraryShelf>{};
     final localShelves = {for (final shelf in local.shelves) shelf.id: shelf};
     final remoteShelves = {for (final shelf in remote.shelves) shelf.id: shelf};
     final allShelfIds = {...localShelves.keys, ...remoteShelves.keys};
@@ -250,27 +240,60 @@ class SyncEngine {
       final remoteShelf = remoteShelves[id];
 
       if (localShelf == null) {
-        mergedShelves.add(remoteShelf!);
+        mergedShelves[id] = remoteShelf!;
         continue;
       }
       if (remoteShelf == null) {
-        mergedShelves.add(localShelf);
+        mergedShelves[id] = localShelf;
         continue;
       }
 
-      mergedShelves.add(
-        _mergeShelf(
-          local: localShelf,
-          remote: remoteShelf,
-          baseline: baseline,
-          conflicts: conflicts,
-          bookcaseName: local.name,
+      mergedShelves[id] = _mergeShelf(
+        local: localShelf,
+        remote: remoteShelf,
+        baseline: baseline,
+        conflicts: conflicts,
+        bookcaseName: local.name,
+      );
+    }
+
+    final localChanged =
+        baseline == null || local.updatedAt.isAfter(baseline);
+    final remoteChanged =
+        baseline == null || remote.updatedAt.isAfter(baseline);
+    if (localChanged &&
+        remoteChanged &&
+        !_sameBookcaseContent(local, remote)) {
+      conflicts.add(
+        SyncConflict(
+          entityType: 'bookcase',
+          entityId: local.id,
+          description: 'Both local and remote changed "${local.name}".',
+          localUpdatedAt: local.updatedAt,
+          remoteUpdatedAt: remote.updatedAt,
+          localLabel: _bookcaseSummary(local),
+          remoteLabel: _bookcaseSummary(remote),
         ),
       );
     }
 
     final winner = local.updatedAt.isAfter(remote.updatedAt) ? local : remote;
-    return winner.copyWith(shelves: mergedShelves);
+    final orderedShelves = winner.shelves
+        .map((shelf) => mergedShelves[shelf.id])
+        .whereType<LibraryShelf>()
+        .toList();
+
+    for (final entry in mergedShelves.entries) {
+      if (orderedShelves.any((shelf) => shelf.id == entry.key)) {
+        continue;
+      }
+
+      orderedShelves.add(entry.value);
+    }
+
+    orderedShelves.sort((left, right) => left.position.compareTo(right.position));
+
+    return winner.copyWith(shelves: orderedShelves);
   }
 
   LibraryShelf _mergeShelf({
@@ -280,7 +303,7 @@ class SyncEngine {
     required List<SyncConflict> conflicts,
     required String bookcaseName,
   }) {
-    final mergedBooks = <Book>[];
+    final mergedBooks = <String, Book>{};
     final localBooks = {for (final book in local.books) book.id: book};
     final remoteBooks = {for (final book in remote.books) book.id: book};
     final allBookIds = {...localBooks.keys, ...remoteBooks.keys};
@@ -290,11 +313,11 @@ class SyncEngine {
       final remoteBook = remoteBooks[id];
 
       if (localBook == null) {
-        mergedBooks.add(remoteBook!);
+        mergedBooks[id] = remoteBook!;
         continue;
       }
       if (remoteBook == null) {
-        mergedBooks.add(localBook);
+        mergedBooks[id] = localBook;
         continue;
       }
 
@@ -304,48 +327,157 @@ class SyncEngine {
 
       if (localChanged &&
           remoteChanged &&
-          !_sameBook(localBook, remoteBook)) {
+          !_sameBookContent(localBook, remoteBook)) {
+        final description = _describeBookConflict(
+          localBook: localBook,
+          remoteBook: remoteBook,
+          bookcaseName: bookcaseName,
+        );
         conflicts.add(
           SyncConflict(
             entityType: 'book',
             entityId: id,
-            description:
-                'Both local and remote changed "${localBook.title}" in "$bookcaseName".',
+            description: description,
+            localUpdatedAt: localBook.updatedAt,
+            remoteUpdatedAt: remoteBook.updatedAt,
+            localLabel: _bookSummary(localBook),
+            remoteLabel: _bookSummary(remoteBook),
           ),
         );
       }
 
-      mergedBooks.add(
-        localBook.updatedAt.isAfter(remoteBook.updatedAt) ? localBook : remoteBook,
-      );
+      mergedBooks[id] =
+          localBook.updatedAt.isAfter(remoteBook.updatedAt) ? localBook : remoteBook;
     }
 
     final localChanged = baseline == null || local.updatedAt.isAfter(baseline);
     final remoteChanged = baseline == null || remote.updatedAt.isAfter(baseline);
-    if (localChanged && remoteChanged && !_sameShelf(local, remote)) {
+    if (localChanged &&
+        remoteChanged &&
+        !_sameShelfStructure(local, remote)) {
       conflicts.add(
         SyncConflict(
           entityType: 'shelf',
           entityId: local.id,
           description: 'Both local and remote changed the same shelf in "$bookcaseName".',
+          localUpdatedAt: local.updatedAt,
+          remoteUpdatedAt: remote.updatedAt,
+          localLabel: 'Shelf in $bookcaseName · ${local.activeBooks.length} books',
+          remoteLabel: 'Shelf in $bookcaseName · ${remote.activeBooks.length} books',
         ),
       );
     }
 
     final winner = local.updatedAt.isAfter(remote.updatedAt) ? local : remote;
-    return winner.copyWith(books: mergedBooks);
+    final orderedBooks = winner.books
+        .map((book) => mergedBooks[book.id])
+        .whereType<Book>()
+        .toList();
+
+    for (final entry in mergedBooks.entries) {
+      if (orderedBooks.any((book) => book.id == entry.key)) {
+        continue;
+      }
+
+      orderedBooks.add(entry.value);
+    }
+
+    orderedBooks.sort((left, right) => left.position.compareTo(right.position));
+
+    return winner.copyWith(books: orderedBooks);
   }
 
-  bool _sameBookcase(Bookcase left, Bookcase right) {
-    return left.toJson().toString() == right.toJson().toString();
+  bool _sameBookcaseContent(Bookcase left, Bookcase right) {
+    return left.name == right.name && _sameBookcaseStructure(left, right);
   }
 
-  bool _sameShelf(LibraryShelf left, LibraryShelf right) {
-    return left.toJson().toString() == right.toJson().toString();
+  bool _sameBookcaseStructure(Bookcase left, Bookcase right) {
+    if (left.deletedAt != right.deletedAt || left.shelves.length != right.shelves.length) {
+      return false;
+    }
+
+    final leftShelves = [...left.shelves]..sort((a, b) => a.position.compareTo(b.position));
+    final rightShelves = [...right.shelves]..sort((a, b) => a.position.compareTo(b.position));
+
+    for (var index = 0; index < leftShelves.length; index++) {
+      if (leftShelves[index].id != rightShelves[index].id ||
+          leftShelves[index].position != rightShelves[index].position) {
+        return false;
+      }
+    }
+
+    return true;
   }
 
-  bool _sameBook(Book left, Book right) {
-    return left.toJson().toString() == right.toJson().toString();
+  bool _sameShelfStructure(LibraryShelf left, LibraryShelf right) {
+    if (left.deletedAt != right.deletedAt || left.position != right.position) {
+      return false;
+    }
+
+    final leftBooks = [...left.books]..sort((a, b) => a.position.compareTo(b.position));
+    final rightBooks = [...right.books]..sort((a, b) => a.position.compareTo(b.position));
+
+    if (leftBooks.length != rightBooks.length) {
+      return false;
+    }
+
+    for (var index = 0; index < leftBooks.length; index++) {
+      if (leftBooks[index].id != rightBooks[index].id ||
+          leftBooks[index].position != rightBooks[index].position) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  bool _sameBookContent(Book left, Book right) {
+    return left.title == right.title &&
+        left.author == right.author &&
+        left.coverPath == right.coverPath &&
+        left.notes == right.notes &&
+        left.deletedAt == right.deletedAt;
+  }
+
+  String _describeBookConflict({
+    required Book localBook,
+    required Book remoteBook,
+    required String bookcaseName,
+  }) {
+    final title = localBook.title;
+    final localDeleted = localBook.deletedAt != null;
+    final remoteDeleted = remoteBook.deletedAt != null;
+
+    if (localDeleted && !remoteDeleted) {
+      return 'Local deleted "$title" but remote edited it in "$bookcaseName".';
+    }
+
+    if (!localDeleted && remoteDeleted) {
+      return 'Remote deleted "$title" but local edited it in "$bookcaseName".';
+    }
+
+    if (localDeleted && remoteDeleted) {
+      return 'Both local and remote deleted "$title" differently in "$bookcaseName".';
+    }
+
+    return 'Both local and remote changed "$title" in "$bookcaseName".';
+  }
+
+  String _bookSummary(Book book) {
+    if (book.deletedAt != null) {
+      return 'Deleted';
+    }
+
+    final notes = book.notes?.trim();
+    if (notes == null || notes.isEmpty) {
+      return '${book.title} · ${book.author}';
+    }
+
+    return '${book.title} · ${book.author} · $notes';
+  }
+
+  String _bookcaseSummary(Bookcase bookcase) {
+    return '${bookcase.name} · ${bookcase.activeShelves.length} shelves';
   }
 
   LibraryDocument _markSynced(
@@ -412,6 +544,222 @@ class SyncEngine {
     );
 
     await remoteStore.saveRemoteDocument(updatedRemote);
+  }
+
+  Future<void> simulateRemoteBookEdit() async {
+    final baseDocument = await _baseRemoteDocument();
+    final firstBook = _firstBook(baseDocument.libraryData);
+    if (firstBook == null) {
+      return;
+    }
+
+    final now = DateTime.now().toUtc();
+    final updatedRemote = _replaceBook(
+      document: baseDocument,
+      bookId: firstBook.id,
+      transform: (book) => book.copyWith(
+        notes: 'Remote edit ${now.toIso8601String()}',
+        updatedAt: now,
+        lastModifiedBy: 'remote-simulator',
+      ),
+      at: now,
+    );
+
+    await remoteStore.saveRemoteDocument(updatedRemote);
+  }
+
+  Future<void> simulateRemoteBookDelete() async {
+    final baseDocument = await _baseRemoteDocument();
+    final firstBook = _firstBook(baseDocument.libraryData);
+    if (firstBook == null) {
+      return;
+    }
+
+    final now = DateTime.now().toUtc();
+    final updatedRemote = _replaceBook(
+      document: baseDocument,
+      bookId: firstBook.id,
+      transform: (book) => book.copyWith(
+        deletedAt: now,
+        updatedAt: now,
+        lastModifiedBy: 'remote-simulator',
+      ),
+      at: now,
+    );
+
+    await remoteStore.saveRemoteDocument(updatedRemote);
+  }
+
+  Future<void> simulateRemoteShelfReorder() async {
+    final baseDocument = await _baseRemoteDocument();
+    final targetShelf = _firstShelfWithMultipleBooks(baseDocument.libraryData);
+    if (targetShelf == null) {
+      return;
+    }
+
+    final orderedBooks = [...targetShelf.activeBooks]
+      ..sort((left, right) => left.position.compareTo(right.position));
+    if (orderedBooks.length < 2) {
+      return;
+    }
+
+    final firstBook = orderedBooks[0];
+    final secondBook = orderedBooks[1];
+    final now = DateTime.now().toUtc();
+
+    final updatedRemote = _replaceShelf(
+      document: baseDocument,
+      shelfId: targetShelf.id,
+      transform: (shelf) {
+        final updatedBooks = shelf.books.map((book) {
+          if (book.id == firstBook.id) {
+            return book.copyWith(position: secondBook.position);
+          }
+
+          if (book.id == secondBook.id) {
+            return book.copyWith(position: firstBook.position);
+          }
+
+          return book;
+        }).toList();
+
+        return shelf.copyWith(
+          books: updatedBooks,
+          updatedAt: now,
+          lastModifiedBy: 'remote-simulator',
+        );
+      },
+      at: now,
+    );
+
+    await remoteStore.saveRemoteDocument(updatedRemote);
+  }
+
+  Future<LibraryDocument> _baseRemoteDocument() async {
+    final localDocument = await localRepository.loadDocument();
+    final currentRemote = await remoteStore.loadRemoteDocument();
+    return currentRemote ??
+        _markSynced(
+          localDocument,
+          remoteRevision: _remoteRevision(),
+        );
+  }
+
+  Book? _firstBook(LibraryData libraryData) {
+    for (final bookcase in libraryData.activeBookcases) {
+      for (final shelf in bookcase.activeShelves) {
+        if (shelf.activeBooks.isNotEmpty) {
+          return shelf.activeBooks.first;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  LibraryShelf? _firstShelfWithMultipleBooks(LibraryData libraryData) {
+    for (final bookcase in libraryData.activeBookcases) {
+      for (final shelf in bookcase.activeShelves) {
+        if (shelf.activeBooks.length >= 2) {
+          return shelf;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  LibraryDocument _replaceBook({
+    required LibraryDocument document,
+    required String bookId,
+    required Book Function(Book book) transform,
+    required DateTime at,
+  }) {
+    final updatedBookcases = document.libraryData.bookcases.map((bookcase) {
+      final updatedShelves = bookcase.shelves.map((shelf) {
+        var changed = false;
+        final updatedBooks = shelf.books.map((book) {
+          if (book.id != bookId) {
+            return book;
+          }
+
+          changed = true;
+          return transform(book);
+        }).toList();
+
+        if (!changed) {
+          return shelf;
+        }
+
+        return shelf.copyWith(
+          books: updatedBooks,
+          updatedAt: at,
+          lastModifiedBy: 'remote-simulator',
+        );
+      }).toList();
+
+      final shelfChanged = updatedShelves
+          .asMap()
+          .entries
+          .any((entry) => entry.value != bookcase.shelves[entry.key]);
+
+      if (!shelfChanged) {
+        return bookcase;
+      }
+
+      return bookcase.copyWith(
+        shelves: updatedShelves,
+        updatedAt: at,
+        lastModifiedBy: 'remote-simulator',
+      );
+    }).toList();
+
+    return document.copyWith(
+      libraryData: document.libraryData.copyWith(bookcases: updatedBookcases),
+      syncMetadata: document.syncMetadata.copyWith(
+        lastLocalChangeAt: at,
+        syncStatus: SyncStatus.pending,
+        pendingChanges: document.syncMetadata.pendingChanges + 1,
+      ),
+    );
+  }
+
+  LibraryDocument _replaceShelf({
+    required LibraryDocument document,
+    required String shelfId,
+    required LibraryShelf Function(LibraryShelf shelf) transform,
+    required DateTime at,
+  }) {
+    final updatedBookcases = document.libraryData.bookcases.map((bookcase) {
+      var bookcaseChanged = false;
+      final updatedShelves = bookcase.shelves.map((shelf) {
+        if (shelf.id != shelfId) {
+          return shelf;
+        }
+
+        bookcaseChanged = true;
+        return transform(shelf);
+      }).toList();
+
+      if (!bookcaseChanged) {
+        return bookcase;
+      }
+
+      return bookcase.copyWith(
+        shelves: updatedShelves,
+        updatedAt: at,
+        lastModifiedBy: 'remote-simulator',
+      );
+    }).toList();
+
+    return document.copyWith(
+      libraryData: document.libraryData.copyWith(bookcases: updatedBookcases),
+      syncMetadata: document.syncMetadata.copyWith(
+        lastLocalChangeAt: at,
+        syncStatus: SyncStatus.pending,
+        pendingChanges: document.syncMetadata.pendingChanges + 1,
+      ),
+    );
   }
 }
 

@@ -12,6 +12,7 @@ final LibraryData sampleLibraryData = LibraryData(
       shelves: [
         LibraryShelf(
           id: 'shelf-living-room-1',
+          position: 0,
           updatedAt: _seedTimestamp,
           lastModifiedBy: 'seed',
           books: [
@@ -19,6 +20,7 @@ final LibraryData sampleLibraryData = LibraryData(
               id: 'book-dune',
               title: 'Dune',
               author: 'Frank Herbert',
+              position: 0,
               updatedAt: _seedTimestamp,
               lastModifiedBy: 'seed',
             ),
@@ -26,6 +28,7 @@ final LibraryData sampleLibraryData = LibraryData(
               id: 'book-foundation',
               title: 'Foundation',
               author: 'Isaac Asimov',
+              position: 1,
               updatedAt: _seedTimestamp,
               lastModifiedBy: 'seed',
             ),
@@ -33,6 +36,7 @@ final LibraryData sampleLibraryData = LibraryData(
         ),
         LibraryShelf(
           id: 'shelf-living-room-2',
+          position: 1,
           updatedAt: _seedTimestamp,
           lastModifiedBy: 'seed',
           books: [
@@ -40,6 +44,7 @@ final LibraryData sampleLibraryData = LibraryData(
               id: 'book-sapiens',
               title: 'Sapiens',
               author: 'Yuval Noah Harari',
+              position: 0,
               updatedAt: _seedTimestamp,
               lastModifiedBy: 'seed',
             ),
@@ -55,6 +60,7 @@ final LibraryData sampleLibraryData = LibraryData(
       shelves: [
         LibraryShelf(
           id: 'shelf-office-1',
+          position: 0,
           updatedAt: _seedTimestamp,
           lastModifiedBy: 'seed',
           books: [
@@ -62,6 +68,7 @@ final LibraryData sampleLibraryData = LibraryData(
               id: 'book-clean-code',
               title: 'Clean Code',
               author: 'Robert C. Martin',
+              position: 0,
               updatedAt: _seedTimestamp,
               lastModifiedBy: 'seed',
             ),

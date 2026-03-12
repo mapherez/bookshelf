@@ -3,6 +3,7 @@ class Book {
     required this.id,
     required this.title,
     required this.author,
+    required this.position,
     required this.updatedAt,
     this.coverPath,
     this.notes,
@@ -13,6 +14,7 @@ class Book {
   final String id;
   final String title;
   final String author;
+  final int position;
   final DateTime updatedAt;
   final String? coverPath;
   final String? notes;
@@ -21,11 +23,15 @@ class Book {
 
   bool get isDeleted => deletedAt != null;
 
-  factory Book.fromJson(Map<String, dynamic> json) {
+  factory Book.fromJson(
+    Map<String, dynamic> json, {
+    required int fallbackPosition,
+  }) {
     return Book(
       id: json['id'] as String,
       title: json['title'] as String,
       author: json['author'] as String,
+      position: (json['position'] as num?)?.toInt() ?? fallbackPosition,
       updatedAt: _readDateTime(json['updatedAt']) ?? DateTime.now().toUtc(),
       coverPath: json['cover'] as String?,
       notes: json['notes'] as String?,
@@ -39,6 +45,7 @@ class Book {
       'id': id,
       'title': title,
       'author': author,
+      'position': position,
       'updatedAt': updatedAt.toIso8601String(),
       'cover': coverPath,
       'notes': notes,
@@ -51,6 +58,7 @@ class Book {
     String? id,
     String? title,
     String? author,
+    int? position,
     DateTime? updatedAt,
     String? coverPath,
     String? notes,
@@ -61,6 +69,7 @@ class Book {
       id: id ?? this.id,
       title: title ?? this.title,
       author: author ?? this.author,
+      position: position ?? this.position,
       updatedAt: updatedAt ?? this.updatedAt,
       coverPath: coverPath ?? this.coverPath,
       notes: notes ?? this.notes,

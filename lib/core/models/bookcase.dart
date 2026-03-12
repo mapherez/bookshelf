@@ -19,7 +19,8 @@ class Bookcase {
 
   bool get isDeleted => deletedAt != null;
   List<LibraryShelf> get activeShelves =>
-      shelves.where((shelf) => !shelf.isDeleted).toList();
+      shelves.where((shelf) => !shelf.isDeleted).toList()
+        ..sort((left, right) => left.position.compareTo(right.position));
   int get totalActiveBooks =>
       activeShelves.fold<int>(0, (count, shelf) => count + shelf.activeBooks.length);
 
@@ -29,12 +30,12 @@ class Bookcase {
     return Bookcase(
       id: json['id'] as String,
       name: json['name'] as String,
-      shelves: shelvesJson
-          .map(
-            (shelfJson) =>
-                LibraryShelf.fromJson(shelfJson as Map<String, dynamic>),
-          )
-          .toList(),
+      shelves: shelvesJson.asMap().entries.map((entry) {
+        return LibraryShelf.fromJson(
+          entry.value as Map<String, dynamic>,
+          fallbackPosition: entry.key,
+        );
+      }).toList(),
       updatedAt: _readDateTime(json['updatedAt']) ?? DateTime.now().toUtc(),
       lastModifiedBy: json['lastModifiedBy'] as String?,
       deletedAt: _readDateTime(json['deletedAt']),
