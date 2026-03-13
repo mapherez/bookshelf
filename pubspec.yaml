@@ -32,6 +32,8 @@ dependencies:
     sdk: flutter
 
   cupertino_icons: ^1.0.8
+  file_picker: ^10.3.10
+  http: ^1.2.2
   idb_shim: ^2.6.7
   path_provider: ^2.1.5
 

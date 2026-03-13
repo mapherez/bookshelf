@@ -1,16 +1,24 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/models/models.dart';
+import '../../../core/services/cover_storage_service.dart';
 import '../../../core/services/library_repository.dart';
+import '../../../core/services/open_library_isbn_lookup_service.dart';
+import '../../../core/widgets/book_cover_image.dart';
 
 class BookcaseDetailsScreen extends StatefulWidget {
   const BookcaseDetailsScreen({
     super.key,
     required this.repository,
+    required this.coverStorageService,
     required this.bookcaseId,
   });
 
   final LibraryRepository repository;
+  final CoverStorageService coverStorageService;
   final String bookcaseId;
 
   @override
@@ -173,6 +181,7 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
         actionLabel: 'Adicionar',
         shelves: sourceBookcase.activeShelves,
         initialShelfId: shelf.id,
+        coverStorageService: widget.coverStorageService,
       ),
     );
 
@@ -195,6 +204,8 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
         currentBookcase.shelves.firstWhere((currentShelf) => currentShelf.id == result.shelfId),
       ),
       updatedAt: _now(),
+      isbn: result.isbn.isEmpty ? null : result.isbn,
+      coverAssetId: await _resolveCoverAssetId(result),
       notes: result.notes,
       lastModifiedBy: 'local-user',
     );
@@ -229,6 +240,7 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
         shelves: bookcase.activeShelves,
         initialShelfId: shelf.id,
         initialBook: book,
+        coverStorageService: widget.coverStorageService,
       ),
     );
 
@@ -246,12 +258,17 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
     final contentChanged =
         book.title != result.title ||
         book.author != result.author ||
-        (book.notes ?? '') != result.notes;
+        (book.isbn ?? '') != result.isbn ||
+        (book.notes ?? '') != result.notes ||
+        result.coverDraft != null ||
+        result.removeCover;
     final movedToAnotherShelf = result.shelfId != shelf.id;
     final updatedBook = book.copyWith(
       title: result.title,
       author: result.author,
+      isbn: result.isbn.isEmpty ? null : result.isbn,
       notes: result.notes,
+      coverAssetId: await _resolveCoverAssetId(result, existingBook: book),
       updatedAt: contentChanged ? _now() : book.updatedAt,
       lastModifiedBy: 'local-user',
       deletedAt: null,
@@ -604,6 +621,33 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
     return DateTime.now().toUtc();
   }
 
+  Future<String?> _resolveCoverAssetId(
+    _BookFormResult result, {
+    Book? existingBook,
+  }) async {
+    final existingAssetId = existingBook?.coverAssetId;
+
+    if (result.removeCover) {
+      if (existingAssetId != null) {
+        await widget.coverStorageService.deleteCover(existingAssetId);
+      }
+      return null;
+    }
+
+    final draft = result.coverDraft;
+    if (draft == null) {
+      return existingAssetId;
+    }
+
+    final asset = await widget.coverStorageService.saveCover(
+      bytes: draft.bytes,
+      mimeType: draft.mimeType,
+      fileExtension: draft.fileExtension,
+      assetId: existingAssetId,
+    );
+    return asset.id;
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<LibraryData>(
@@ -685,6 +729,7 @@ class _BookcaseDetailsScreenState extends State<BookcaseDetailsScreen> {
                   child: _ShelfCard(
                     shelfNumber: index + 1,
                     shelf: bookcase.activeShelves[index],
+                    coverStorageService: widget.coverStorageService,
                     viewMode: _viewMode,
                     isDraggingBook: _isDraggingBook,
                     currentDragSourceShelfId: _dragSourceShelfId,
@@ -755,6 +800,7 @@ class _ShelfCard extends StatelessWidget {
   const _ShelfCard({
     required this.shelfNumber,
     required this.shelf,
+    required this.coverStorageService,
     required this.viewMode,
     required this.isDraggingBook,
     required this.currentDragSourceShelfId,
@@ -776,6 +822,7 @@ class _ShelfCard extends StatelessWidget {
 
   final int shelfNumber;
   final LibraryShelf shelf;
+  final CoverStorageService coverStorageService;
   final BookcaseDetailViewMode viewMode;
   final bool isDraggingBook;
   final String? currentDragSourceShelfId;
@@ -825,6 +872,7 @@ class _ShelfCard extends StatelessWidget {
             switch (viewMode) {
               BookcaseDetailViewMode.list => _ShelfBookList(
                   shelf: shelf,
+                  coverStorageService: coverStorageService,
                   isDraggingBook: isDraggingBook,
                   currentDragSourceShelfId: currentDragSourceShelfId,
                   currentDraggedBookId: currentDraggedBookId,
@@ -842,12 +890,11 @@ class _ShelfCard extends StatelessWidget {
                   isDraggingBook: isDraggingBook,
                   currentDragSourceShelfId: currentDragSourceShelfId,
                   currentDraggedBookId: currentDraggedBookId,
-                  onBookDragStarted: onBookDragStarted,
-                  onBookDragEnded: onBookDragEnded,
                   onInsertDroppedBook: onInsertDroppedBook,
                   emptyLabel: 'Ainda não existem livros nesta shelf.',
                   itemBuilder: (book) => _VisualBookCoverTile(
                     book: book,
+                    coverStorageService: coverStorageService,
                     sourceShelfId: shelf.id,
                     onTap: () => onEditBook(book),
                     onDragStarted: onBookDragStarted,
@@ -860,8 +907,6 @@ class _ShelfCard extends StatelessWidget {
                   isDraggingBook: isDraggingBook,
                   currentDragSourceShelfId: currentDragSourceShelfId,
                   currentDraggedBookId: currentDraggedBookId,
-                  onBookDragStarted: onBookDragStarted,
-                  onBookDragEnded: onBookDragEnded,
                   onInsertDroppedBook: onInsertDroppedBook,
                   emptyLabel: 'Ainda não existem livros nesta shelf.',
                   itemBuilder: (book) => _VisualBookSpineTile(
@@ -890,6 +935,7 @@ class _ShelfCard extends StatelessWidget {
 class _ShelfBookList extends StatelessWidget {
   const _ShelfBookList({
     required this.shelf,
+    required this.coverStorageService,
     required this.isDraggingBook,
     required this.currentDragSourceShelfId,
     required this.currentDraggedBookId,
@@ -903,6 +949,7 @@ class _ShelfBookList extends StatelessWidget {
   });
 
   final LibraryShelf shelf;
+  final CoverStorageService coverStorageService;
   final bool isDraggingBook;
   final String? currentDragSourceShelfId;
   final String? currentDraggedBookId;
@@ -963,6 +1010,7 @@ class _ShelfBookList extends StatelessWidget {
             child: _BookTile(
               book: shelf.activeBooks[index],
               sourceShelfId: shelf.id,
+              coverStorageService: coverStorageService,
               canMoveUp: index > 0,
               canMoveDown: index < shelf.activeBooks.length - 1,
               onEdit: () => onEditBook(shelf.activeBooks[index]),
@@ -1003,8 +1051,6 @@ class _ShelfVisualBooksRow extends StatelessWidget {
     required this.isDraggingBook,
     required this.currentDragSourceShelfId,
     required this.currentDraggedBookId,
-    required this.onBookDragStarted,
-    required this.onBookDragEnded,
     required this.onInsertDroppedBook,
     required this.emptyLabel,
     required this.itemBuilder,
@@ -1015,8 +1061,6 @@ class _ShelfVisualBooksRow extends StatelessWidget {
   final bool isDraggingBook;
   final String? currentDragSourceShelfId;
   final String? currentDraggedBookId;
-  final ValueChanged<_DraggedBookPayload> onBookDragStarted;
-  final VoidCallback onBookDragEnded;
   final Future<void> Function(_DraggedBookPayload payload, int targetIndex)
       onInsertDroppedBook;
   final String emptyLabel;
@@ -1193,6 +1237,7 @@ class _BookTile extends StatelessWidget {
   const _BookTile({
     required this.book,
     required this.sourceShelfId,
+    required this.coverStorageService,
     required this.canMoveUp,
     required this.canMoveDown,
     required this.onEdit,
@@ -1205,6 +1250,7 @@ class _BookTile extends StatelessWidget {
 
   final Book book;
   final String sourceShelfId;
+  final CoverStorageService coverStorageService;
   final bool canMoveUp;
   final bool canMoveDown;
   final VoidCallback onEdit;
@@ -1243,7 +1289,14 @@ class _BookTile extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _BookCoverPlaceholder(title: book.title),
+                BookCoverImage(
+                  coverStorageService: coverStorageService,
+                  title: book.title,
+                  coverAssetId: book.coverAssetId,
+                  width: 44,
+                  height: 64,
+                  borderRadius: 8,
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Padding(
@@ -1452,6 +1505,7 @@ class _BookActions extends StatelessWidget {
 class _VisualBookCoverTile extends StatelessWidget {
   const _VisualBookCoverTile({
     required this.book,
+    required this.coverStorageService,
     required this.sourceShelfId,
     required this.onTap,
     required this.onDragStarted,
@@ -1459,6 +1513,7 @@ class _VisualBookCoverTile extends StatelessWidget {
   });
 
   final Book book;
+  final CoverStorageService coverStorageService;
   final String sourceShelfId;
   final VoidCallback onTap;
   final ValueChanged<_DraggedBookPayload> onDragStarted;
@@ -1480,7 +1535,14 @@ class _VisualBookCoverTile extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _BookCoverPlaceholder(title: book.title),
+            BookCoverImage(
+              coverStorageService: coverStorageService,
+              title: book.title,
+              coverAssetId: book.coverAssetId,
+              width: 44,
+              height: 64,
+              borderRadius: 8,
+            ),
             const SizedBox(height: 8),
             SizedBox(
               width: 72,
@@ -1694,38 +1756,6 @@ class _HorizontalBookDropZone extends StatelessWidget {
   }
 }
 
-class _BookCoverPlaceholder extends StatelessWidget {
-  const _BookCoverPlaceholder({
-    required this.title,
-  });
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 44,
-      height: 64,
-      decoration: BoxDecoration(
-        color: Colors.brown.shade200,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      alignment: Alignment.center,
-      child: Padding(
-        padding: const EdgeInsets.all(6),
-        child: Text(
-          _initials(title),
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-          ),
-          textAlign: TextAlign.center,
-        ),
-      ),
-    );
-  }
-}
-
 class _BookSpinePlaceholder extends StatelessWidget {
   const _BookSpinePlaceholder({
     required this.title,
@@ -1762,11 +1792,6 @@ class _BookSpinePlaceholder extends StatelessWidget {
   }
 }
 
-String _initials(String title) {
-  final parts = title.trim().split(RegExp(r'\s+'));
-  return parts.take(2).map((part) => part[0]).join().toUpperCase();
-}
-
 class _EmptyBookcaseState extends StatelessWidget {
   const _EmptyBookcaseState();
 
@@ -1794,6 +1819,7 @@ class _BookDialog extends StatefulWidget {
     required this.actionLabel,
     required this.shelves,
     required this.initialShelfId,
+    required this.coverStorageService,
     this.initialBook,
   });
 
@@ -1801,6 +1827,7 @@ class _BookDialog extends StatefulWidget {
   final String actionLabel;
   final List<LibraryShelf> shelves;
   final String initialShelfId;
+  final CoverStorageService coverStorageService;
   final Book? initialBook;
 
   @override
@@ -1808,16 +1835,23 @@ class _BookDialog extends StatefulWidget {
 }
 
 class _BookDialogState extends State<_BookDialog> {
+  final OpenLibraryIsbnLookupService _isbnLookupService =
+      OpenLibraryIsbnLookupService();
   late final TextEditingController _titleController;
   late final TextEditingController _authorController;
+  late final TextEditingController _isbnController;
   late final TextEditingController _notesController;
   late String _selectedShelfId;
+  _SelectedCoverDraft? _coverDraft;
+  bool _removeCover = false;
+  bool _lookingUpIsbn = false;
 
   @override
   void initState() {
     super.initState();
     _titleController = TextEditingController(text: widget.initialBook?.title);
     _authorController = TextEditingController(text: widget.initialBook?.author);
+    _isbnController = TextEditingController(text: widget.initialBook?.isbn);
     _notesController = TextEditingController(text: widget.initialBook?.notes);
     _selectedShelfId = widget.initialShelfId;
   }
@@ -1826,8 +1860,96 @@ class _BookDialogState extends State<_BookDialog> {
   void dispose() {
     _titleController.dispose();
     _authorController.dispose();
+    _isbnController.dispose();
     _notesController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickCover() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.image,
+      allowMultiple: false,
+      withData: true,
+    );
+    final file =
+        result == null || result.files.isEmpty ? null : result.files.single;
+    if (file == null || file.bytes == null) {
+      return;
+    }
+
+    setState(() {
+      _coverDraft = _SelectedCoverDraft(
+        bytes: file.bytes!,
+        mimeType: _resolveMimeType(file.extension),
+        fileExtension: (file.extension ?? 'jpg').toLowerCase(),
+      );
+      _removeCover = false;
+    });
+  }
+
+  void _removeSelectedCover() {
+    setState(() {
+      _coverDraft = null;
+      _removeCover = true;
+    });
+  }
+
+  String _resolveMimeType(String? extension) {
+    return switch ((extension ?? '').toLowerCase()) {
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      'gif' => 'image/gif',
+      _ => 'image/jpeg',
+    };
+  }
+
+  Future<void> _lookupIsbn() async {
+    final rawIsbn = _isbnController.text.trim();
+    if (rawIsbn.isEmpty) {
+      return;
+    }
+
+    setState(() {
+      _lookingUpIsbn = true;
+    });
+
+    try {
+      final result = await _isbnLookupService.lookupByIsbn(rawIsbn);
+      if (!mounted) {
+        return;
+      }
+
+      if (result == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível encontrar dados para esse ISBN.'),
+          ),
+        );
+        return;
+      }
+
+      setState(() {
+        _isbnController.text = result.isbn;
+        _titleController.text = result.title;
+        _authorController.text = result.author;
+        if (result.coverBytes != null &&
+            result.coverMimeType != null &&
+            result.coverFileExtension != null) {
+          _coverDraft = _SelectedCoverDraft(
+            bytes: result.coverBytes!,
+            mimeType: result.coverMimeType!,
+            fileExtension: result.coverFileExtension!,
+          );
+          _removeCover = false;
+        }
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _lookingUpIsbn = false;
+        });
+      }
+    }
   }
 
   @override
@@ -1848,10 +1970,48 @@ class _BookDialogState extends State<_BookDialog> {
               decoration: const InputDecoration(labelText: 'Autor'),
             ),
             const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _isbnController,
+                    decoration: const InputDecoration(labelText: 'ISBN'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                FilledButton.tonalIcon(
+                  onPressed: _lookingUpIsbn ? null : _lookupIsbn,
+                  icon: _lookingUpIsbn
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.search),
+                  label: Text(_lookingUpIsbn ? 'A procurar...' : 'Procurar ISBN'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
             TextField(
               controller: _notesController,
               maxLines: 3,
               decoration: const InputDecoration(labelText: 'Notas'),
+            ),
+            const SizedBox(height: 12),
+            _BookDialogCoverSection(
+              title: _titleController.text.trim().isEmpty
+                  ? (widget.initialBook?.title ?? 'Capa')
+                  : _titleController.text.trim(),
+              existingCoverAssetId:
+                  _removeCover ? null : widget.initialBook?.coverAssetId,
+              coverStorageService: widget.coverStorageService,
+              draft: _coverDraft,
+              onPickCover: _pickCover,
+              onRemoveCover:
+                  widget.initialBook?.coverAssetId != null || _coverDraft != null
+                      ? _removeSelectedCover
+                      : null,
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
@@ -1895,8 +2055,11 @@ class _BookDialogState extends State<_BookDialog> {
               _BookFormResult(
                 title: title,
                 author: author,
+                isbn: _isbnController.text.trim(),
                 notes: _notesController.text.trim(),
                 shelfId: _selectedShelfId,
+                coverDraft: _coverDraft,
+                removeCover: _removeCover,
               ),
             );
           },
@@ -1907,18 +2070,110 @@ class _BookDialogState extends State<_BookDialog> {
   }
 }
 
+class _BookDialogCoverSection extends StatelessWidget {
+  const _BookDialogCoverSection({
+    required this.title,
+    required this.coverStorageService,
+    required this.existingCoverAssetId,
+    required this.draft,
+    required this.onPickCover,
+    required this.onRemoveCover,
+  });
+
+  final String title;
+  final CoverStorageService coverStorageService;
+  final String? existingCoverAssetId;
+  final _SelectedCoverDraft? draft;
+  final VoidCallback onPickCover;
+  final VoidCallback? onRemoveCover;
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = draft == null
+        ? BookCoverImage(
+            coverStorageService: coverStorageService,
+            title: title,
+            coverAssetId: existingCoverAssetId,
+            width: 72,
+            height: 104,
+            borderRadius: 10,
+          )
+        : ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.memory(
+              draft!.bytes,
+              width: 72,
+              height: 104,
+              fit: BoxFit.cover,
+            ),
+          );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Capa', style: Theme.of(context).textTheme.labelLarge),
+        const SizedBox(height: 8),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            preview,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: onPickCover,
+                    icon: const Icon(Icons.upload_file),
+                    label: const Text('Escolher imagem'),
+                  ),
+                  if (onRemoveCover != null)
+                    TextButton.icon(
+                      onPressed: onRemoveCover,
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('Remover capa'),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 class _BookFormResult {
   const _BookFormResult({
     required this.title,
     required this.author,
+    required this.isbn,
     required this.notes,
     required this.shelfId,
+    required this.coverDraft,
+    required this.removeCover,
   });
 
   final String title;
   final String author;
+  final String isbn;
   final String notes;
   final String shelfId;
+  final _SelectedCoverDraft? coverDraft;
+  final bool removeCover;
+}
+
+class _SelectedCoverDraft {
+  const _SelectedCoverDraft({
+    required this.bytes,
+    required this.mimeType,
+    required this.fileExtension,
+  });
+
+  final Uint8List bytes;
+  final String mimeType;
+  final String fileExtension;
 }
 
 enum _BookMenuAction {

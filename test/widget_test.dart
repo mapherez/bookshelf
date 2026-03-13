@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:bookshelf/app/app.dart';
 import 'package:bookshelf/core/models/models.dart';
+import 'package:bookshelf/core/services/in_memory_cover_storage_service.dart';
 import 'package:bookshelf/core/services/in_memory_library_repository.dart';
 
 Future<void> setFullHdSurface(WidgetTester tester) async {
@@ -21,7 +22,10 @@ void main() {
     await setFullHdSurface(tester);
 
     await tester.pumpWidget(
-      PersonalLibraryApp(repository: InMemoryLibraryRepository()),
+      PersonalLibraryApp(
+        repository: InMemoryLibraryRepository(),
+        coverStorageService: InMemoryCoverStorageService(),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -38,6 +42,7 @@ void main() {
         repository: InMemoryLibraryRepository(
           initialData: LibraryData.empty(),
         ),
+        coverStorageService: InMemoryCoverStorageService(),
       ),
     );
     await tester.pumpAndSettle();
@@ -56,7 +61,10 @@ void main() {
     await setFullHdSurface(tester);
 
     await tester.pumpWidget(
-      PersonalLibraryApp(repository: InMemoryLibraryRepository()),
+      PersonalLibraryApp(
+        repository: InMemoryLibraryRepository(),
+        coverStorageService: InMemoryCoverStorageService(),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -75,7 +83,10 @@ void main() {
     await setFullHdSurface(tester);
 
     await tester.pumpWidget(
-      PersonalLibraryApp(repository: InMemoryLibraryRepository()),
+      PersonalLibraryApp(
+        repository: InMemoryLibraryRepository(),
+        coverStorageService: InMemoryCoverStorageService(),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -99,7 +110,10 @@ void main() {
     await setFullHdSurface(tester);
 
     await tester.pumpWidget(
-      PersonalLibraryApp(repository: InMemoryLibraryRepository()),
+      PersonalLibraryApp(
+        repository: InMemoryLibraryRepository(),
+        coverStorageService: InMemoryCoverStorageService(),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -115,7 +129,10 @@ void main() {
     await setFullHdSurface(tester);
 
     await tester.pumpWidget(
-      PersonalLibraryApp(repository: InMemoryLibraryRepository()),
+      PersonalLibraryApp(
+        repository: InMemoryLibraryRepository(),
+        coverStorageService: InMemoryCoverStorageService(),
+      ),
     );
     await tester.pumpAndSettle();
 

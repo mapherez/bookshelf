@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:bookshelf/core/models/models.dart';
+import 'package:bookshelf/core/services/in_memory_cover_storage_service.dart';
 import 'package:bookshelf/core/services/in_memory_fake_remote_store.dart';
 import 'package:bookshelf/core/services/in_memory_library_repository.dart';
 import 'package:bookshelf/core/services/library_seed_data.dart';
@@ -202,6 +205,97 @@ void main() {
       final orderedIds = shelf.activeBooks.map((book) => book.id).toList();
 
       expect(orderedIds, ['book-foundation', 'book-dune']);
+    });
+
+    test('sync pushes referenced local cover assets to remote store', () async {
+      final localCoverStorage = InMemoryCoverStorageService();
+      final localAsset = await localCoverStorage.saveCover(
+        bytes: Uint8List.fromList([1, 2, 3, 4]),
+        mimeType: 'image/jpeg',
+        fileExtension: 'jpg',
+        assetId: 'cover_dune',
+      );
+
+      final repository = InMemoryLibraryRepository(
+        initialDocument: sampleLibraryDocument.copyWith(
+          libraryData: sampleLibraryData.copyWith(
+            bookcases: sampleLibraryData.bookcases.map((bookcase) {
+              if (bookcase.id != 'bookcase-living-room') {
+                return bookcase;
+              }
+
+              return bookcase.copyWith(
+                shelves: bookcase.shelves.map((shelf) {
+                  if (shelf.id != 'shelf-living-room-1') {
+                    return shelf;
+                  }
+
+                  return shelf.copyWith(
+                    books: shelf.books.map((book) {
+                      if (book.id != 'book-dune') {
+                        return book;
+                      }
+
+                      return book.copyWith(coverAssetId: localAsset.id);
+                    }).toList(),
+                  );
+                }).toList(),
+              );
+            }).toList(),
+          ),
+        ),
+      );
+      final remoteStore = InMemoryFakeRemoteStore();
+      final engine = SyncEngine(
+        localRepository: repository,
+        localCoverStorage: localCoverStorage,
+        remoteStore: remoteStore,
+      );
+
+      await engine.sync();
+
+      final remoteAsset = await remoteStore.loadRemoteCover(localAsset.id);
+      final remoteBytes = await remoteStore.loadRemoteCoverBytes(localAsset.id);
+
+      expect(remoteAsset, isNotNull);
+      expect(remoteBytes, Uint8List.fromList([1, 2, 3, 4]));
+    });
+
+    test('sync removes orphaned cover assets from local and remote', () async {
+      final localCoverStorage = InMemoryCoverStorageService();
+      await localCoverStorage.saveCover(
+        bytes: Uint8List.fromList([9, 9, 9]),
+        mimeType: 'image/jpeg',
+        fileExtension: 'jpg',
+        assetId: 'cover_orphan',
+      );
+
+      final remoteStore = InMemoryFakeRemoteStore();
+      await remoteStore.saveRemoteCover(
+        CoverAsset(
+          id: 'cover_orphan',
+          mimeType: 'image/jpeg',
+          fileExtension: 'jpg',
+          byteLength: 3,
+          createdAt: DateTime.utc(2026, 3, 13, 10),
+          updatedAt: DateTime.utc(2026, 3, 13, 10),
+        ),
+        Uint8List.fromList([9, 9, 9]),
+      );
+
+      final repository = InMemoryLibraryRepository(
+        initialDocument: sampleLibraryDocument,
+      );
+      final engine = SyncEngine(
+        localRepository: repository,
+        localCoverStorage: localCoverStorage,
+        remoteStore: remoteStore,
+      );
+
+      await engine.sync();
+
+      expect(await localCoverStorage.getCover('cover_orphan'), isNull);
+      expect(await remoteStore.loadRemoteCover('cover_orphan'), isNull);
     });
   });
 }

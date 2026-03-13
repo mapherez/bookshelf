@@ -1,4 +1,5 @@
 import '../models/models.dart';
+import 'cover_storage_service.dart';
 import 'fake_remote_store.dart';
 import 'library_repository.dart';
 
@@ -67,10 +68,12 @@ class SyncEngine {
   const SyncEngine({
     required this.localRepository,
     required this.remoteStore,
+    this.localCoverStorage,
   });
 
   final LibraryRepository localRepository;
   final FakeRemoteStore remoteStore;
+  final CoverStorageService? localCoverStorage;
 
   Future<SyncSnapshot> readSnapshot() async {
     final localDocument = await localRepository.loadDocument();
@@ -118,6 +121,7 @@ class SyncEngine {
       final syncedLocal = _markSynced(report.localDocument, remoteRevision: 'remote-created');
       await localRepository.saveDocument(syncedLocal);
       await remoteStore.saveRemoteDocument(syncedLocal);
+      await _syncReferencedCoverAssets(syncedLocal);
       return SyncReport(
         outcome: SyncOutcome.pushedLocalToRemote,
         localDocument: syncedLocal,
@@ -129,6 +133,7 @@ class SyncEngine {
       final synced = _markSynced(report.localDocument, remoteRevision: _remoteRevision());
       await localRepository.saveDocument(synced);
       await remoteStore.saveRemoteDocument(synced);
+      await _syncReferencedCoverAssets(synced);
       return SyncReport(
         outcome: report.outcome,
         localDocument: synced,
@@ -149,6 +154,7 @@ class SyncEngine {
 
     await localRepository.saveDocument(resolved);
     await remoteStore.saveRemoteDocument(resolved);
+    await _syncReferencedCoverAssets(resolved);
 
     return SyncReport(
       outcome: SyncOutcome.conflict,
@@ -434,7 +440,8 @@ class SyncEngine {
   bool _sameBookContent(Book left, Book right) {
     return left.title == right.title &&
         left.author == right.author &&
-        left.coverPath == right.coverPath &&
+        left.isbn == right.isbn &&
+        left.coverAssetId == right.coverAssetId &&
         left.notes == right.notes &&
         left.deletedAt == right.deletedAt;
   }
@@ -478,6 +485,88 @@ class SyncEngine {
 
   String _bookcaseSummary(Bookcase bookcase) {
     return '${bookcase.name} · ${bookcase.activeShelves.length} shelves';
+  }
+
+  Future<void> _syncReferencedCoverAssets(LibraryDocument document) async {
+    final localStorage = localCoverStorage;
+    if (localStorage == null) {
+      return;
+    }
+
+    final referencedAssetIds = <String>{
+      for (final bookcase in document.libraryData.bookcases)
+        for (final shelf in bookcase.shelves)
+          for (final book in shelf.books)
+            if (book.coverAssetId != null && book.coverAssetId!.isNotEmpty)
+              book.coverAssetId!,
+    };
+
+    for (final assetId in referencedAssetIds) {
+      final localAsset = await localStorage.getCover(assetId);
+      final localBytes = await localStorage.readCoverBytes(assetId);
+      final remoteAsset = await remoteStore.loadRemoteCover(assetId);
+      final remoteBytes = await remoteStore.loadRemoteCoverBytes(assetId);
+
+      if (localAsset == null && remoteAsset != null && remoteBytes != null) {
+        await localStorage.saveCover(
+          bytes: remoteBytes,
+          mimeType: remoteAsset.mimeType,
+          fileExtension: remoteAsset.fileExtension,
+          assetId: remoteAsset.id,
+        );
+        continue;
+      }
+
+      if (remoteAsset == null && localAsset != null && localBytes != null) {
+        await remoteStore.saveRemoteCover(localAsset, localBytes);
+        continue;
+      }
+
+      if (localAsset == null ||
+          remoteAsset == null ||
+          localBytes == null ||
+          remoteBytes == null) {
+        continue;
+      }
+
+      if (localAsset.updatedAt.isAfter(remoteAsset.updatedAt)) {
+        await remoteStore.saveRemoteCover(localAsset, localBytes);
+      } else if (remoteAsset.updatedAt.isAfter(localAsset.updatedAt)) {
+        await localStorage.saveCover(
+          bytes: remoteBytes,
+          mimeType: remoteAsset.mimeType,
+          fileExtension: remoteAsset.fileExtension,
+          assetId: remoteAsset.id,
+        );
+      }
+    }
+
+    await _cleanupOrphanedCoverAssets(referencedAssetIds);
+  }
+
+  Future<void> _cleanupOrphanedCoverAssets(Set<String> referencedAssetIds) async {
+    final localStorage = localCoverStorage;
+    if (localStorage == null) {
+      return;
+    }
+
+    final localAssets = await localStorage.listCovers();
+    for (final asset in localAssets) {
+      if (referencedAssetIds.contains(asset.id)) {
+        continue;
+      }
+
+      await localStorage.deleteCover(asset.id);
+    }
+
+    final remoteAssets = await remoteStore.listRemoteCovers();
+    for (final asset in remoteAssets) {
+      if (referencedAssetIds.contains(asset.id)) {
+        continue;
+      }
+
+      await remoteStore.deleteRemoteCover(asset.id);
+    }
   }
 
   LibraryDocument _markSynced(

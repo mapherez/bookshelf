@@ -71,11 +71,14 @@ Logged-in users get sync capability, but the app remains local-first.
 Implemented:
 
 - bookcase CRUD
-- shelf add/remove
-- book add/edit/remove
+- shelf add/remove/reorder
+- book add/edit/remove/reorder
+- drag & drop inside shelves
+- drag & drop between shelves
 - move book between shelves
 - global search
 - cover/spine visual modes
+- independent `List / Cover / Spine` modes inside the bookcase detail screen
 - local persistence on Web and native targets
 - sync metadata model
 - fake remote sync provider
@@ -86,7 +89,6 @@ Not implemented yet:
 - login/auth
 - real cloud provider integration
 - real cover image import/storage
-- drag & drop reorder
 - production-grade conflict UI
 
 ---
@@ -260,10 +262,11 @@ Current scope:
 Current scope:
 
 - list shelves
-- add/remove shelves
-- add/edit/remove books
+- add/remove/reorder shelves
+- add/edit/remove/reorder books
 - move books between shelves
-- visualize books in cover/spine style
+- drag books within shelves and between shelves
+- visualize books in `List`, `Cover` and `Spine`
 
 ---
 
@@ -335,13 +338,11 @@ This is conceptually closer to background replication than to “save directly t
 
 ## Recommended Next Steps
 
-1. Improve merge/conflict handling at entity level
-2. Improve conflict UX
-3. Add deterministic sync scenarios for testing
-4. Implement cover storage abstraction
-5. Implement real cloud provider integration
-6. Add login and account binding
-7. Add auto-sync settings and behaviour
+1. Implement cover storage abstraction
+2. Implement real cloud provider integration
+3. Add login and account binding
+4. Add auto-sync settings and behaviour
+5. Continue hardening conflict UX and sync test scenarios
 
 ---
 
@@ -353,6 +354,5 @@ These are intentionally deferred:
 - production auth
 - production cloud sync
 - production image pipeline
-- drag & drop reorder
 
 The current focus is the correctness of the local-first sync architecture.

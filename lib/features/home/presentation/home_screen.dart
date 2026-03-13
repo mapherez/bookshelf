@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/models/models.dart';
+import '../../../core/services/cover_storage_service.dart';
 import '../../../core/services/file_library_repository.dart';
 import '../../../core/services/library_repository.dart';
 import '../../../core/services/sync_engine.dart';
 import '../../../core/services/web_library_repository.dart';
+import '../../../core/widgets/book_cover_image.dart';
 import '../../bookcase/presentation/bookcase_details_screen.dart';
 import 'book_search_result.dart';
 
@@ -12,10 +14,12 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.repository,
+    required this.coverStorageService,
     required this.syncEngine,
   });
 
   final LibraryRepository repository;
+  final CoverStorageService coverStorageService;
   final SyncEngine syncEngine;
 
   @override
@@ -265,6 +269,7 @@ class _HomeScreenState extends State<HomeScreen> {
       MaterialPageRoute<void>(
         builder: (context) => BookcaseDetailsScreen(
           repository: widget.repository,
+          coverStorageService: widget.coverStorageService,
           bookcaseId: bookcase.id,
         ),
       ),
@@ -449,6 +454,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   padding: const EdgeInsets.only(bottom: 16),
                   child: _BookcaseCard(
                     bookcase: bookcase,
+                    coverStorageService: widget.coverStorageService,
                     displayMode: _displayMode,
                     onRename: () => _renameBookcase(bookcase),
                     onDelete: () => _deleteBookcase(bookcase),
@@ -470,6 +476,7 @@ class _HomeScreenState extends State<HomeScreen> {
 class _BookcaseCard extends StatelessWidget {
   const _BookcaseCard({
     required this.bookcase,
+    required this.coverStorageService,
     required this.displayMode,
     required this.onRename,
     required this.onDelete,
@@ -477,6 +484,7 @@ class _BookcaseCard extends StatelessWidget {
   });
 
   final Bookcase bookcase;
+  final CoverStorageService coverStorageService;
   final LibraryDisplayMode displayMode;
   final VoidCallback onRename;
   final VoidCallback onDelete;
@@ -536,6 +544,7 @@ class _BookcaseCard extends StatelessWidget {
                   child: _ShelfPreview(
                     shelfIndex: index,
                     shelf: bookcase.activeShelves[index],
+                    coverStorageService: coverStorageService,
                     displayMode: displayMode,
                   ),
                 ),
@@ -572,11 +581,13 @@ class _ShelfPreview extends StatelessWidget {
   const _ShelfPreview({
     required this.shelfIndex,
     required this.shelf,
+    required this.coverStorageService,
     required this.displayMode,
   });
 
   final int shelfIndex;
   final LibraryShelf shelf;
+  final CoverStorageService coverStorageService;
   final LibraryDisplayMode displayMode;
 
   @override
@@ -601,21 +612,18 @@ class _ShelfPreview extends StatelessWidget {
               runSpacing: 8,
               children: [
                 for (final book in shelf.activeBooks)
-                  Container(
+                  BookCoverImage(
+                    coverStorageService: coverStorageService,
+                    title: book.title,
+                    coverAssetId: book.coverAssetId,
                     width: 36,
                     height: 52,
-                    decoration: BoxDecoration(
-                      color: Colors.brown.shade200,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      _bookInitials(book.title),
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                    borderRadius: 6,
+                    textStyle:
+                        Theme.of(context).textTheme.labelMedium?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                            ),
                   ),
               ],
             )
@@ -652,11 +660,6 @@ class _ShelfPreview extends StatelessWidget {
       ),
     );
   }
-}
-
-String _bookInitials(String title) {
-  final parts = title.trim().split(RegExp(r'\s+'));
-  return parts.take(2).map((part) => part[0]).join().toUpperCase();
 }
 
 class _SearchResultsSection extends StatelessWidget {

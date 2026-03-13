@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../models/models.dart';
 import 'fake_remote_store.dart';
 
@@ -7,6 +9,13 @@ class InMemoryFakeRemoteStore implements FakeRemoteStore {
   }) : _document = initialDocument;
 
   LibraryDocument? _document;
+  final Map<String, CoverAsset> _coverAssets = {};
+  final Map<String, Uint8List> _coverBytes = {};
+
+  @override
+  Future<List<CoverAsset>> listRemoteCovers() async {
+    return _coverAssets.values.toList();
+  }
 
   @override
   Future<LibraryDocument?> loadRemoteDocument() async {
@@ -16,6 +25,28 @@ class InMemoryFakeRemoteStore implements FakeRemoteStore {
   @override
   Future<void> saveRemoteDocument(LibraryDocument document) async {
     _document = document;
+  }
+
+  @override
+  Future<CoverAsset?> loadRemoteCover(String assetId) async {
+    return _coverAssets[assetId];
+  }
+
+  @override
+  Future<Uint8List?> loadRemoteCoverBytes(String assetId) async {
+    return _coverBytes[assetId];
+  }
+
+  @override
+  Future<void> saveRemoteCover(CoverAsset asset, Uint8List bytes) async {
+    _coverAssets[asset.id] = asset;
+    _coverBytes[asset.id] = bytes;
+  }
+
+  @override
+  Future<void> deleteRemoteCover(String assetId) async {
+    _coverAssets.remove(assetId);
+    _coverBytes.remove(assetId);
   }
 
   @override

@@ -5,7 +5,8 @@ class Book {
     required this.author,
     required this.position,
     required this.updatedAt,
-    this.coverPath,
+    this.isbn,
+    this.coverAssetId,
     this.notes,
     this.lastModifiedBy,
     this.deletedAt,
@@ -16,7 +17,8 @@ class Book {
   final String author;
   final int position;
   final DateTime updatedAt;
-  final String? coverPath;
+  final String? isbn;
+  final String? coverAssetId;
   final String? notes;
   final String? lastModifiedBy;
   final DateTime? deletedAt;
@@ -33,7 +35,9 @@ class Book {
       author: json['author'] as String,
       position: (json['position'] as num?)?.toInt() ?? fallbackPosition,
       updatedAt: _readDateTime(json['updatedAt']) ?? DateTime.now().toUtc(),
-      coverPath: json['cover'] as String?,
+      isbn: json['isbn'] as String?,
+      coverAssetId:
+          json['coverAssetId'] as String? ?? json['cover'] as String?,
       notes: json['notes'] as String?,
       lastModifiedBy: json['lastModifiedBy'] as String?,
       deletedAt: _readDateTime(json['deletedAt']),
@@ -47,7 +51,8 @@ class Book {
       'author': author,
       'position': position,
       'updatedAt': updatedAt.toIso8601String(),
-      'cover': coverPath,
+      'isbn': isbn,
+      'coverAssetId': coverAssetId,
       'notes': notes,
       'lastModifiedBy': lastModifiedBy,
       'deletedAt': deletedAt?.toIso8601String(),
@@ -60,10 +65,11 @@ class Book {
     String? author,
     int? position,
     DateTime? updatedAt,
-    String? coverPath,
-    String? notes,
-    String? lastModifiedBy,
-    DateTime? deletedAt,
+    Object? isbn = _unset,
+    Object? coverAssetId = _unset,
+    Object? notes = _unset,
+    Object? lastModifiedBy = _unset,
+    Object? deletedAt = _unset,
   }) {
     return Book(
       id: id ?? this.id,
@@ -71,13 +77,22 @@ class Book {
       author: author ?? this.author,
       position: position ?? this.position,
       updatedAt: updatedAt ?? this.updatedAt,
-      coverPath: coverPath ?? this.coverPath,
-      notes: notes ?? this.notes,
-      lastModifiedBy: lastModifiedBy ?? this.lastModifiedBy,
-      deletedAt: deletedAt ?? this.deletedAt,
+      isbn: identical(isbn, _unset) ? this.isbn : isbn as String?,
+      coverAssetId: identical(coverAssetId, _unset)
+          ? this.coverAssetId
+          : coverAssetId as String?,
+      notes: identical(notes, _unset) ? this.notes : notes as String?,
+      lastModifiedBy: identical(lastModifiedBy, _unset)
+          ? this.lastModifiedBy
+          : lastModifiedBy as String?,
+      deletedAt: identical(deletedAt, _unset)
+          ? this.deletedAt
+          : deletedAt as DateTime?,
     );
   }
 }
+
+const _unset = Object();
 
 DateTime? _readDateTime(Object? value) {
   final raw = value as String?;

@@ -9,11 +9,12 @@ Flutter app to manage a personal physical library across Web and mobile, with a 
 The project already includes:
 
 - Bookcase CRUD
-- Shelf add/remove
-- Book add/edit/remove
-- Move books between shelves
+- Shelf add/remove/reorder
+- Book add/edit/remove/reorder
+- Drag & drop within shelves and between shelves
 - Global search by title/author
 - Cover/spine display modes
+- Independent `List / Cover / Spine` modes inside the bookcase details screen
 - Local persistence on Web and native targets
 - Sync metadata and a fake remote sync simulator for architecture validation
 
@@ -22,7 +23,6 @@ The project does **not** yet include:
 - Real authentication
 - Real Google Drive / iCloud sync
 - Real cover image import/storage
-- Drag & drop reordering
 
 ---
 
@@ -216,8 +216,10 @@ flutter run -d <device-id>
 
 - Add/remove shelves
 - Add/edit/remove books
-- Move books between shelves
-- See books in cover/spine modes
+- Reorder shelves
+- Reorder books
+- Drag books within shelves and between shelves
+- Switch independently between `List`, `Cover` and `Spine`
 
 ---
 
@@ -225,11 +227,11 @@ flutter run -d <device-id>
 
 Recommended next work items:
 
-1. Improve sync merge granularity and conflict UI
-2. Add realistic remote conflict scenarios
-3. Add real cover image storage for Web + mobile
-4. Add reorder / drag & drop
-5. Add real auth + cloud providers
+1. Add real cover image storage for Web + mobile
+2. Add real auth + cloud providers
+3. Add real cloud sync
+4. Add optional auto-sync
+5. Polish accessibility, feedback and settings
 
 ---
 
