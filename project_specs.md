@@ -1,4 +1,4 @@
-# Bookshelf – Current Product and Architecture Spec
+# Bookshelf – Web-First Product and Sync Spec
 
 ## Product Goal
 
@@ -12,12 +12,15 @@ Bookcases
     → Books
 ```
 
-The product target is:
+The active product target is now:
 
-- **Web**
-- **Mobile**
+- **Web first**
+- **Local/offline first**
+- **Guest mode by default**
+- **Optional Google Drive sync/backup**
+- **Apple/iCloud later**
 
-The app must remain **offline-first** while supporting future sync across devices.
+The app should remain simple to use and simple to maintain.
 
 ---
 
@@ -31,7 +34,7 @@ This is a hard rule:
 
 - UI reads local state
 - writes happen locally first
-- remote storage is only for synchronization
+- cloud storage is only for backup and synchronization
 
 Cloud is not the live database used by the app at runtime.
 
@@ -42,27 +45,43 @@ Users must be able to:
 - open the app offline
 - browse the library offline
 - create/edit/delete offline
-- sync later when connectivity and login are available
+- connect and sync later when they choose to
 
-### 3. Sync as replication, not primary storage
-
-Cloud exists to:
-
-- back up user data
-- replicate it across Web and mobile
-- recover state on another device
-
-It does **not** replace local persistence.
-
-### 4. Guest mode
+### 3. Guest mode is the default
 
 Guest mode should allow:
 
 - full local usage
-- no cloud sync
 - no account requirement
+- no cloud dependency
 
-Logged-in users get sync capability, but the app remains local-first.
+Users should be able to build a real library before connecting a cloud account.
+
+### 4. No backend services in the current product direction
+
+The current Web-first direction intentionally avoids:
+
+- Firebase
+- Supabase
+- custom servers
+- backend-hosted databases
+
+The intended system is a simple local app that uploads and retrieves its own backup files from the user's cloud drive.
+
+### 5. Direct cloud-drive sync
+
+The current cloud direction is:
+
+- **Google Drive first** on Web
+- **Apple/iCloud later**
+
+Cloud is used to:
+
+- back up user data
+- restore user data on another device/browser
+- replicate app state for the connected user
+
+Cloud does **not** replace local persistence.
 
 ---
 
@@ -86,18 +105,21 @@ Implemented:
 
 Not implemented yet:
 
-- login/auth
-- real cloud provider integration
-- real cover image import/storage
-- production-grade conflict UI
+- Google account connection on Web
+- direct Google Drive backup/sync
+- dedicated app settings persistence model
+- guest vs connected-user local namespace separation
+- cloud backup for covers
+- previous-backup safety copy
+- Apple/iCloud integration
 
 ---
 
-## Data Model
+## Local Data Model
 
-### Runtime document
+### Library document
 
-The persisted unit is a `LibraryDocument`.
+The persisted library unit is a `LibraryDocument`.
 
 ```json
 {
@@ -130,7 +152,7 @@ This supports:
 - soft delete
 - merge by entity
 - conflict detection
-- future cross-device sync
+- future sync decisions when comparing local and cloud state
 
 ### `syncMetadata`
 
@@ -147,126 +169,161 @@ Current sync metadata includes:
 - `accountId`
 - `conflictDetectedAt`
 
+### Planned settings document
+
+The Web-first plan adds a second persisted unit for app preferences, stored separately from the library document.
+
+Examples of settings that belong there:
+
+- visual preferences
+- sync preferences
+- future UI preferences
+
+This should later map to a dedicated `settings.json` backup file in cloud storage.
+
 ---
 
 ## Local Storage Strategy
 
 ### Web
 
-Web must use a robust local persistence layer.
+Web remains the active platform and must use robust local persistence.
 
 Current approach:
 
 - **IndexedDB**
 
-Reason:
+Near-term evolution for Web:
 
-- browser storage needs to survive normal Web usage
-- this is more appropriate than lightweight key-value storage for a sync-capable app
+- keep IndexedDB
+- separate **guest local data** from **connected-user local data**
+- add a dedicated local settings store
 
-### Mobile
+### Guest vs connected-user namespaces
 
-Mobile stores local data persistently on device.
+The Web app should maintain at least two local modes:
 
-Current approach:
+- `guest`
+- `google:<account-id>`
 
-- local JSON document via app documents directory
+This is required so that:
 
-Planned:
+- guest data remains available after logout
+- connected-user data is hidden while disconnected
+- reconnecting the same Google account restores that user's local workspace
 
-- keep local document storage
-- add real asset storage for covers
+### Native
+
+Native scaffolding can remain in the repo, but it is not the current delivery focus.
 
 ---
 
-## Sync Model
+## Cloud Backup Model
 
 ### Current direction
 
-When sync is triggered:
+Cloud sync for the Web-first version should use the user's own Google Drive.
 
-1. load local document
-2. load remote document
-3. compare revisions and entity timestamps
-4. merge where possible
-5. detect conflicts
-6. ask user if conflict needs explicit resolution
-7. write resolved result locally
-8. replicate resolved result remotely
+The app should connect directly to Drive and store its own backup files there.
 
-### Current implementation
+### Intended remote file layout
 
-Already present:
+Initial target files:
 
-- `SyncEngine`
-- fake remote provider
-- sync report model
-- conflict detection
-- keep-local / keep-remote resolution
+- `bookshelf-backup.json`
+- `settings.json`
 
-### Current limitations
+Deferred safety/asset files:
 
-Still incomplete for production:
+- `bookshelf-backup-prev.json`
+- `covers/`
 
-- conflict UI is basic
-- remote provider is fake
-- merge logic needs further hardening
-- no auth/account model yet
+### File responsibilities
 
----
+#### `bookshelf-backup.json`
 
-## Conflict Rules
+Primary backup of the library document.
 
-### Current rules
+#### `settings.json`
 
-- local and remote are compared by `updatedAt`
-- entities can be soft-deleted via `deletedAt`
-- if both sides changed the same entity since the last sync, a conflict is reported
-- resolution currently supports:
-  - use local
-  - use remote
+Backup of app settings, independent from the main library backup.
 
-### Required future rules
+#### `bookshelf-backup-prev.json`
 
-The final system must handle:
+Deferred feature.
 
-- edit vs edit
-- edit vs delete
-- create on both sides
-- nested entity divergence
-- later: reorder conflicts
+This will later store the previous known-good backup so that the app has a recovery path if the newest backup is corrupted or partially written.
 
-It must avoid:
+#### `covers/`
 
-- silent overwrite
-- silent data loss
-- corruption from cross-device parallel edits
+Deferred feature.
+
+This will later store cover-image assets separately from the main JSON documents.
 
 ---
 
-## Current UI Scope
+## User Flows
 
-### Home screen
+### Guest starts using the app
 
-Current scope:
+1. User opens the app with no Google connection.
+2. User works entirely with local guest data.
+3. No cloud interaction is required.
 
-- list bookcases
-- create / rename / delete bookcases
-- search books
-- change visual mode
-- inspect sync state
-- run sync simulator
+### Guest connects Google and no cloud backup exists
 
-### Bookcase screen
+1. User connects a Google account.
+2. App checks for `bookshelf-backup.json`.
+3. If none exists and guest data exists, app asks whether to upload the current guest data.
+4. If accepted, that data becomes the first cloud-backed state for the connected user.
 
-Current scope:
+### Guest connects Google and cloud backup exists
 
-- list shelves
-- add/remove/reorder shelves
-- add/edit/remove/reorder books
-- move books between shelves
-- drag books within shelves and between shelves
-- visualize books in `List`, `Cover` and `Spine`
+1. User connects a Google account.
+2. App checks for `bookshelf-backup.json`.
+3. If it exists, the app offers to load cloud data into the connected user workspace.
+4. Guest data stays preserved locally and separate.
+
+### User disconnects Google
+
+1. App disconnects the Google session.
+2. Connected-user data stops being shown.
+3. App returns to guest mode.
+4. Guest local data becomes visible again if it exists.
+
+---
+
+## Sync Model for Web V1
+
+### Primary goal
+
+The first production-ready Web sync goal is **simple backup/restore and explicit sync**, not fully automatic distributed merging.
+
+### V1 behaviour
+
+The first Web release should prioritize:
+
+- upload local library data to Drive
+- download cloud library data from Drive
+- restore local state from cloud when user chooses
+- keep guest and connected-user local data separate
+
+### Explicit simplification for V1
+
+V1 should avoid complex merge behaviour between guest data and cloud data.
+
+When ambiguity exists, the UI should prefer explicit user choices such as:
+
+- upload current local data to Drive
+- load cloud data locally
+- replace local with cloud
+- replace cloud with local
+
+### Existing sync engine
+
+The current sync engine and fake remote store remain useful as internal architecture scaffolding, but they are not the final production transport.
+
+The fake remote layer should eventually be replaced by a direct Google Drive-backed implementation.
 
 ---
 
@@ -274,44 +331,34 @@ Current scope:
 
 ### Current state
 
-Not implemented yet.
+Local cover handling exists, but cloud backup for covers is not part of the first Google Drive milestone.
 
-### Requirement
+### Planned direction
 
-Cover storage must work on:
+After JSON backup works reliably:
 
-- Web
-- Mobile
-
-This cannot rely on the same storage mechanism for both.
-
-Recommended direction:
-
-- abstract cover storage behind a dedicated service
-- Web: browser-compatible persisted asset storage
-- Mobile: local file storage under a managed covers directory
+- keep cover storage abstracted behind a dedicated service
+- add cloud backup for cover assets
+- decide final asset layout under the remote `covers/` area
 
 ---
 
-## Authentication
+## Authentication / Connection Model
 
 ### Current state
 
-Not implemented yet.
+No real Google connection exists yet.
 
 ### Planned behaviour
 
-Guest:
+The Web-first implementation should treat this as a **cloud connection flow**, not a backend account system.
 
-- local-only usage
-- no sync
+That means:
 
-Logged-in user:
-
-- local-first usage remains unchanged
-- sync becomes available
-- startup checks local vs remote divergence
-- user is informed if resolution is required
+- guest mode works without sign-in
+- connecting Google enables Drive backup/sync
+- disconnecting Google returns to guest mode
+- there is no app-owned backend account model in this phase
 
 ---
 
@@ -323,36 +370,63 @@ Not implemented yet.
 
 ### Planned behaviour
 
-Auto-sync is intended as an optional feature.
+Auto-sync may be added later, but it is not required for the first Google Drive milestone.
 
-Target behaviour:
+The first production goal should focus on:
 
-- app remains local-first
-- sync runs in the background when possible
-- user can still work offline
-- sync should be periodic and/or triggered by lifecycle and change events
-
-This is conceptually closer to background replication than to “save directly to cloud”.
+- manual sync
+- explicit backup/restore actions
+- correctness of guest vs connected-user flows
 
 ---
 
-## Recommended Next Steps
+## Recommended Implementation Phases
 
-1. Implement cover storage abstraction
-2. Implement real cloud provider integration
-3. Add login and account binding
-4. Add auto-sync settings and behaviour
-5. Continue hardening conflict UX and sync test scenarios
+### Phase 1
+
+- add a dedicated local app settings model/store
+- document Google Drive file layout and user flows in code/docs
+
+### Phase 2
+
+- split Web local storage into guest and connected-user namespaces
+- make the app switch cleanly between those modes
+
+### Phase 3
+
+- add Google account connection on Web
+- expose connected/disconnected state in the app shell
+
+### Phase 4
+
+- implement direct Google Drive backup/sync for:
+  - `bookshelf-backup.json`
+  - `settings.json`
+
+### Phase 5
+
+- add `bookshelf-backup-prev.json`
+- add safer backup replacement flow
+- add validation/recovery handling
+
+### Phase 6
+
+- add cloud backup for cover assets
+- refine sync UX
+- evaluate Apple/iCloud later
 
 ---
 
-## Non-goals for now
+## Non-goals for the current phase
 
-These are intentionally deferred:
+These are intentionally out of scope for now:
 
+- Firebase
+- Supabase
+- custom backend services
+- backend-hosted user accounts
+- Apple/iCloud implementation in the current milestone
+- background sync as a launch requirement
 - desktop product support
-- production auth
-- production cloud sync
-- production image pipeline
 
-The current focus is the correctness of the local-first sync architecture.
+The current focus is a clean, local-first Web app with direct Google Drive backup/sync.

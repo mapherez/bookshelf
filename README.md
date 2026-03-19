@@ -1,6 +1,25 @@
 # 📚 Bookshelf
 
-Flutter app to manage a personal physical library across Web and mobile, with a local-first architecture and sync-ready data model.
+Flutter app to manage a personal physical library on the Web with a local-first architecture and direct cloud-drive backup/sync.
+
+---
+
+## Current Product Direction
+
+The active product target is now:
+
+- **Web first**
+- **Guest mode by default**
+- **Local/offline-first usage**
+- **Optional Google Drive connection for backup/sync**
+- **Apple/iCloud later, after the Google flow is stable**
+
+The app is intentionally being kept simple:
+
+- no backend service
+- no Firebase / Supabase / custom server
+- no cloud database as the runtime source of truth
+- Google Drive is used only as the user's own backup/sync target
 
 ---
 
@@ -20,17 +39,19 @@ The project already includes:
 
 The project does **not** yet include:
 
-- Real authentication
-- Real Google Drive / iCloud sync
-- Real cover image import/storage
+- Real Google Drive sync
+- Real Apple/iCloud sync
+- Google account connection flow on Web
+- Dedicated app settings persistence/sync
+- Production-ready cover backup/sync to cloud
 
 ---
 
 ## Platforms
 
-- **Web:** supported and currently the main fast-development target
-- **Android:** supported for testing
-- **iOS:** planned, not actively validated in this environment
+- **Web:** supported and the active target product
+- **Android:** can still be used for testing, but is not the current focus
+- **iOS:** deferred for now
 - **Desktop:** not a target product, even if Flutter scaffolding exists
 
 ---
@@ -51,20 +72,43 @@ The project does **not** yet include:
 
 The app always works from **local data**.
 
-Cloud is treated as a **sync target**, not as the runtime source of truth.
+Cloud is treated as a **backup/sync target**, not as the runtime source of truth.
 
 That means:
 
 - the UI reads local data
 - edits are written locally first
-- sync compares local and remote versions
-- conflicts are detected before overwriting
+- cloud sync is explicit and secondary
+- the app remains usable offline
 
-### Persisted Document
+### Guest mode first
 
-The app no longer stores only raw library data.
+The default user experience is:
 
-It stores a full document envelope:
+- open the app as a guest
+- start adding bookcases, shelves and books locally
+- optionally connect a Google account later
+
+When a user disconnects Google, the app returns to guest mode and shows only guest data.
+
+### Direct Drive sync
+
+The current product direction is to sync directly to the user's own cloud drive:
+
+- **Google Drive** on Web first
+- **iCloud / Apple** later
+
+This is **not** a backend-driven architecture.
+
+The goal is a simple app that uploads/downloads its own backup files and restores local state from them when the user chooses to sync.
+
+---
+
+## Local Data Model
+
+### Library document
+
+The app stores a full document envelope:
 
 ```json
 {
@@ -84,60 +128,59 @@ It stores a full document envelope:
 }
 ```
 
-### Entity Metadata
+### Planned settings document
 
-`Bookcase`, `LibraryShelf` and `Book` include:
+The Web-first sync plan also includes a dedicated settings file, separate from the main library document.
 
-- `updatedAt`
-- `lastModifiedBy`
-- `deletedAt`
+This keeps:
 
-This enables:
-
-- merge by entity
-- soft delete
-- conflict detection
-- future sync with remote providers
+- library content in `bookshelf-backup.json`
+- app preferences in `settings.json`
 
 ---
 
-## Storage by Platform
+## Planned Cloud Backup Layout
 
-### Web
+For Google Drive sync, the intended remote layout is:
 
-- Data is stored in **IndexedDB**
-- This replaces the earlier lightweight browser storage approach
-- It is more appropriate for a sync-ready Web app
+- `bookshelf-backup.json` → main library backup
+- `settings.json` → app settings backup
+- `bookshelf-backup-prev.json` → deferred safety copy of the previous backup
+- `covers/` → deferred cover-image backup area
 
-### Native
+Initial implementation should focus first on:
 
-- Data is stored in a local `books.json` inside the app documents area
-- A `covers/` folder is still part of the planned native storage strategy
-- Real cover storage is not implemented yet
+1. `bookshelf-backup.json`
+2. `settings.json`
+
+Then later add:
+
+3. `bookshelf-backup-prev.json`
+4. `covers/`
 
 ---
 
-## Sync Direction
+## User Flows
 
-The intended product direction is:
+### Guest user
 
-- user can work offline
-- local data remains the runtime source of truth
-- cloud stores a synchronized copy
-- on startup or sync trigger, local and remote are compared
-- if they differ, the app determines what changed and resolves conflicts
+- works fully offline
+- edits local data only
+- does not need an account
 
-Current implementation status:
+### Connect Google
 
-- sync metadata exists
-- fake remote provider exists
-- sync simulator exists
-- conflict detection exists at `Bookcase`, `Shelf` and `Book` level
-- conflict resolution currently supports:
-  - keep local
-  - keep remote
+After a successful Google connection:
 
-Real Google / Apple sync is not implemented yet.
+- if no remote backup exists and local guest data exists, the app asks whether to upload the current local data
+- if a remote backup exists, the app offers to load the cloud data into the connected user workspace
+- guest data remains preserved locally and separate from connected-user data
+
+### Disconnect Google
+
+- returns the app to guest mode
+- connected-user data is not shown while disconnected
+- guest data becomes visible again if it exists
 
 ---
 
@@ -187,19 +230,6 @@ flutter run -d chrome
 flutter test
 ```
 
-### Run on Android emulator
-
-```bash
-flutter run
-```
-
-If more than one device is available:
-
-```bash
-flutter devices
-flutter run -d <device-id>
-```
-
 ---
 
 ## Current UX Features
@@ -227,11 +257,12 @@ flutter run -d <device-id>
 
 Recommended next work items:
 
-1. Add real cover image storage for Web + mobile
-2. Add real auth + cloud providers
-3. Add real cloud sync
-4. Add optional auto-sync
-5. Polish accessibility, feedback and settings
+1. Add dedicated app settings persistence
+2. Split guest local storage from connected-user local storage on Web
+3. Add Google account connection on Web
+4. Replace the fake remote layer with direct Google Drive backup/sync
+5. Add `bookshelf-backup-prev.json` safety handling
+6. Add cloud backup for cover images
 
 ---
 
@@ -239,4 +270,4 @@ Recommended next work items:
 
 - The project is being validated primarily on **Web**
 - Some simulated sync behaviours are intentionally artificial for testing architecture
-- Real cloud sync behaviour will replace the fake remote layer later
+- The fake remote layer is temporary and will be replaced by direct drive sync, not by a backend service
