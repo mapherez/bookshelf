@@ -15,6 +15,7 @@ class GoogleDriveRemoteStore implements FakeRemoteStore {
   }) : _httpClient = httpClient ?? http.Client();
 
   static const _libraryFileName = 'bookshelf-backup.json';
+  static const _previousLibraryFileName = 'bookshelf-backup-prev.json';
   static const _settingsFileName = 'settings.json';
 
   final GoogleDriveAuthClient authClient;
@@ -26,19 +27,19 @@ class GoogleDriveRemoteStore implements FakeRemoteStore {
 
   @override
   Future<LibraryDocument?> loadRemoteDocument() async {
-    final rawJson = await _downloadJsonFile(_libraryFileName);
-    if (rawJson == null || rawJson.trim().isEmpty) {
-      return null;
-    }
-
-    return LibraryDocument.fromJson(
-      jsonDecode(rawJson) as Map<String, dynamic>,
+    return _loadValidatedDocument(
+      _libraryFileName,
+      fallbackFileName: _previousLibraryFileName,
     );
   }
 
   @override
   Future<void> saveRemoteDocument(LibraryDocument document) async {
-    await _upsertJsonFile(_libraryFileName, document.toJson());
+    final encoded = const JsonEncoder.withIndent(
+      '  ',
+    ).convert(document.toJson());
+    await _preservePreviousLibraryBackup(nextContent: encoded);
+    await _upsertRawJsonFile(_libraryFileName, encoded);
   }
 
   @override
@@ -48,12 +49,19 @@ class GoogleDriveRemoteStore implements FakeRemoteStore {
       return null;
     }
 
-    return AppSettings.fromJson(jsonDecode(rawJson) as Map<String, dynamic>);
+    try {
+      return AppSettings.fromJson(jsonDecode(rawJson) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
   }
 
   @override
   Future<void> saveRemoteSettings(AppSettings settings) async {
-    await _upsertJsonFile(_settingsFileName, settings.toJson());
+    final encoded = const JsonEncoder.withIndent(
+      '  ',
+    ).convert(settings.toJson());
+    await _upsertRawJsonFile(_settingsFileName, encoded);
   }
 
   @override
@@ -82,6 +90,54 @@ class GoogleDriveRemoteStore implements FakeRemoteStore {
     return 'Google Drive ($connectionLabel)';
   }
 
+  Future<LibraryDocument?> _loadValidatedDocument(
+    String fileName, {
+    String? fallbackFileName,
+  }) async {
+    final rawJson = await _downloadJsonFile(fileName);
+    if (rawJson == null || rawJson.trim().isEmpty) {
+      return null;
+    }
+
+    try {
+      return LibraryDocument.fromJson(
+        jsonDecode(rawJson) as Map<String, dynamic>,
+      );
+    } catch (_) {
+      if (fallbackFileName == null) {
+        return null;
+      }
+
+      final fallbackRawJson = await _downloadJsonFile(fallbackFileName);
+      if (fallbackRawJson == null || fallbackRawJson.trim().isEmpty) {
+        return null;
+      }
+
+      try {
+        return LibraryDocument.fromJson(
+          jsonDecode(fallbackRawJson) as Map<String, dynamic>,
+        );
+      } catch (_) {
+        return null;
+      }
+    }
+  }
+
+  Future<void> _preservePreviousLibraryBackup({
+    required String nextContent,
+  }) async {
+    final currentContent = await _downloadJsonFile(_libraryFileName);
+    if (currentContent == null || currentContent.trim().isEmpty) {
+      return;
+    }
+
+    if (currentContent.trim() == nextContent.trim()) {
+      return;
+    }
+
+    await _upsertRawJsonFile(_previousLibraryFileName, currentContent);
+  }
+
   Future<String?> _downloadJsonFile(String fileName) async {
     final fileId = await _findFileIdByName(fileName);
     if (fileId == null) {
@@ -106,10 +162,7 @@ class GoogleDriveRemoteStore implements FakeRemoteStore {
     return response.body;
   }
 
-  Future<void> _upsertJsonFile(
-    String fileName,
-    Map<String, dynamic> payload,
-  ) async {
+  Future<void> _upsertRawJsonFile(String fileName, String encodedJson) async {
     final accessToken = await authClient.requestAccessToken(interactive: true);
     final fileId = await _findFileIdByName(fileName);
     final uri = fileId == null
@@ -126,14 +179,13 @@ class GoogleDriveRemoteStore implements FakeRemoteStore {
       'name': fileName,
       'mimeType': 'application/json',
     });
-    final media = const JsonEncoder.withIndent('  ').convert(payload);
     final body =
         '--$boundary\r\n'
         'Content-Type: application/json; charset=UTF-8\r\n\r\n'
         '$metadata\r\n'
         '--$boundary\r\n'
         'Content-Type: application/json; charset=UTF-8\r\n\r\n'
-        '$media\r\n'
+        '$encodedJson\r\n'
         '--$boundary--';
 
     final request = http.Request(method, uri)
