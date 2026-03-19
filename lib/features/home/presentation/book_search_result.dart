@@ -14,6 +14,6 @@ class BookSearchResult {
   final Book book;
 
   String get locationLabel {
-    return 'Shelf ${shelfIndex + 1} · ${bookcase.name}';
+    return 'Shelf ${shelfIndex + 1} - ${bookcase.name}';
   }
 }

@@ -123,7 +123,7 @@ void main() {
 
     expect(find.text('Resultados'), findsOneWidget);
     expect(find.text('Dune'), findsOneWidget);
-    expect(find.textContaining('Frank Herbert'), findsOneWidget);
+    expect(find.text('Frank Herbert - Shelf 1 - Sala'), findsOneWidget);
   });
 
   testWidgets('User can switch visual mode', (tester) async {

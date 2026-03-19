@@ -407,9 +407,9 @@ class SyncEngine {
           localUpdatedAt: local.updatedAt,
           remoteUpdatedAt: remote.updatedAt,
           localLabel:
-              'Shelf in $bookcaseName ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${local.activeBooks.length} books',
+              'Shelf in $bookcaseName - ${local.activeBooks.length} books',
           remoteLabel:
-              'Shelf in $bookcaseName ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${remote.activeBooks.length} books',
+              'Shelf in $bookcaseName - ${remote.activeBooks.length} books',
         ),
       );
     }
@@ -522,14 +522,14 @@ class SyncEngine {
 
     final notes = book.notes?.trim();
     if (notes == null || notes.isEmpty) {
-      return '${book.title} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${book.author}';
+      return '${book.title} - ${book.author}';
     }
 
-    return '${book.title} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${book.author} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· $notes';
+    return '${book.title} - ${book.author} - $notes';
   }
 
   String _bookcaseSummary(Bookcase bookcase) {
-    return '${bookcase.name} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${bookcase.activeShelves.length} shelves';
+    return '${bookcase.name} - ${bookcase.activeShelves.length} shelves';
   }
 
   Future<void> _syncReferencedCoverAssets(LibraryDocument document) async {

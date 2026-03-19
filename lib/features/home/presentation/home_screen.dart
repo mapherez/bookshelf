@@ -281,7 +281,7 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Resolver conflito'),
         content: const Text(
-          'Foram encontradas altera??es em local e remoto. Escolhe qual vers?o deve prevalecer.',
+          'Foram encontradas alteracoes em local e remoto. Escolhe qual versao deve prevalecer.',
         ),
         actions: [
           TextButton(
@@ -562,7 +562,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 controller: _searchController,
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search),
-                  hintText: 'Pesquisar por t?tulo ou autor',
+                  hintText: 'Pesquisar por titulo ou autor',
                   suffixIcon: _searchQuery.isEmpty
                       ? null
                       : IconButton(
@@ -741,9 +741,9 @@ class _EmptyLibraryState extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: const [
-            Text('Ainda n?o tens bookcases.'),
+            Text('Ainda nao tens bookcases.'),
             SizedBox(height: 8),
-            Text('Usa o bot?o + para criar a primeira.'),
+            Text('Usa o botao + para criar a primeira.'),
           ],
         ),
       ),
@@ -872,7 +872,7 @@ class _SearchResultsSection extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 title: Text(result.book.title),
                 subtitle: Text(
-                  '${result.book.author} ? ${result.locationLabel}',
+                  '${result.book.author} - ${result.locationLabel}',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => onOpenBookcase(result.bookcase),
@@ -1059,15 +1059,15 @@ class _SyncSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final summary = switch (report?.outcome) {
-      SyncOutcome.upToDate => 'Local e remoto j? est?o alinhados.',
+      SyncOutcome.upToDate => 'Local e remoto ja estao alinhados.',
       SyncOutcome.pushedLocalToRemote =>
-        'N?o existia remoto. O pr?ximo sync vai publicar os dados locais.',
+        'Nao existia remoto. O proximo sync vai publicar os dados locais.',
       SyncOutcome.pulledRemoteToLocal =>
-        'Existe uma vers?o remota mais recente pronta para ser aplicada.',
+        'Existe uma versao remota mais recente pronta para ser aplicada.',
       SyncOutcome.mergedAutomatically =>
-        'Existem diferen?as que podem ser sincronizadas automaticamente.',
-      SyncOutcome.conflict => 'H? conflitos que exigem decis?o do utilizador.',
-      null => 'Sync ainda n?o verificado nesta sess?o.',
+        'Existem diferencas que podem ser sincronizadas automaticamente.',
+      SyncOutcome.conflict => 'Ha conflitos que exigem decisao do utilizador.',
+      null => 'Sync ainda nao verificado nesta sessao.',
     };
 
     return Card(
@@ -1242,11 +1242,11 @@ class _ConflictRecommendationBanner extends StatelessWidget {
     final recommendation = _recommendedSide(conflict);
     final text = switch (recommendation) {
       _ConflictSide.local =>
-        'Sugest?o: manter a vers?o local, porque ? a mais recente.',
+        'Sugestao: manter a versao local, porque e a mais recente.',
       _ConflictSide.remote =>
-        'Sugest?o: usar a vers?o remota, porque ? a mais recente.',
+        'Sugestao: usar a versao remota, porque e a mais recente.',
       _ConflictSide.none =>
-        'As duas vers?es parecem equivalentes. Escolhe a que fizer mais sentido.',
+        'As duas versoes parecem equivalentes. Escolhe a que fizer mais sentido.',
     };
 
     return Container(
@@ -1314,15 +1314,15 @@ String _conflictTitle(SyncConflict conflict) {
     'book' => 'Conflito num livro',
     'shelf' => 'Conflito numa shelf',
     'bookcase' => 'Conflito numa bookcase',
-    _ => 'Conflito de sincroniza??o',
+    _ => 'Conflito de sincronizacao',
   };
 }
 
 String _conflictSubtitle(SyncConflict conflict) {
   return switch (conflict.entityType) {
-    'book' => 'Os dados deste livro foram alterados em dois s?tios.',
-    'shelf' => 'A ordem ou composi??o desta shelf mudou em dois s?tios.',
-    'bookcase' => 'A estrutura desta bookcase mudou em dois s?tios.',
+    'book' => 'Os dados deste livro foram alterados em dois sitios.',
+    'shelf' => 'A ordem ou composicao desta shelf mudou em dois sitios.',
+    'bookcase' => 'A estrutura desta bookcase mudou em dois sitios.',
     _ => conflict.description,
   };
 }
