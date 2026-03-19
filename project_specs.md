@@ -1,4 +1,4 @@
-# Bookshelf – Web-First Product and Sync Spec
+# Bookshelf - Web-First Product and Sync Spec
 
 ## Product Goal
 
@@ -8,8 +8,8 @@ The app mirrors real storage:
 
 ```text
 Bookcases
-  → Shelves
-    → Books
+  -> Shelves
+    -> Books
 ```
 
 The active product target is now:
@@ -17,7 +17,7 @@ The active product target is now:
 - **Web first**
 - **Local/offline first**
 - **Guest mode by default**
-- **Optional Google Drive sync/backup**
+- **Optional Google Drive sync and backup**
 - **Apple/iCloud later**
 
 The app should remain simple to use and simple to maintain.
@@ -44,7 +44,7 @@ Users must be able to:
 
 - open the app offline
 - browse the library offline
-- create/edit/delete offline
+- create, edit, and delete offline
 - connect and sync later when they choose to
 
 ### 3. Guest mode is the default
@@ -78,7 +78,7 @@ The current cloud direction is:
 Cloud is used to:
 
 - back up user data
-- restore user data on another device/browser
+- restore user data on another device or browser
 - replicate app state for the connected user
 
 Cloud does **not** replace local persistence.
@@ -90,15 +90,16 @@ Cloud does **not** replace local persistence.
 Implemented:
 
 - bookcase CRUD
-- shelf add/remove/reorder
-- book add/edit/remove/reorder
-- drag & drop inside shelves
-- drag & drop between shelves
+- shelf add, remove, and reorder
+- book add, edit, remove, and reorder
+- drag and drop inside shelves
+- drag and drop between shelves
 - move book between shelves
 - global search
-- cover/spine visual modes
+- cover and spine visual modes
 - independent `List / Cover / Spine` modes inside the bookcase detail screen
 - local persistence on Web and native targets
+- dedicated app settings persistence on Web and native targets
 - sync metadata model
 - fake remote sync provider
 - basic conflict detection and resolution simulation
@@ -106,8 +107,7 @@ Implemented:
 Not implemented yet:
 
 - Google account connection on Web
-- direct Google Drive backup/sync
-- dedicated app settings persistence model
+- direct Google Drive backup and sync
 - guest vs connected-user local namespace separation
 - cloud backup for covers
 - previous-backup safety copy
@@ -169,9 +169,9 @@ Current sync metadata includes:
 - `accountId`
 - `conflictDetectedAt`
 
-### Planned settings document
+### Settings document
 
-The Web-first plan adds a second persisted unit for app preferences, stored separately from the library document.
+The app already persists a second unit for app preferences, stored separately from the library document.
 
 Examples of settings that belong there:
 
@@ -197,7 +197,6 @@ Near-term evolution for Web:
 
 - keep IndexedDB
 - separate **guest local data** from **connected-user local data**
-- add a dedicated local settings store
 
 ### Guest vs connected-user namespaces
 
@@ -233,7 +232,7 @@ Initial target files:
 - `bookshelf-backup.json`
 - `settings.json`
 
-Deferred safety/asset files:
+Deferred safety and asset files:
 
 - `bookshelf-backup-prev.json`
 - `covers/`
@@ -297,7 +296,7 @@ This will later store cover-image assets separately from the main JSON documents
 
 ### Primary goal
 
-The first production-ready Web sync goal is **simple backup/restore and explicit sync**, not fully automatic distributed merging.
+The first production-ready Web sync goal is **simple backup and restore with explicit sync**, not fully automatic distributed merging.
 
 ### V1 behaviour
 
@@ -356,7 +355,7 @@ The Web-first implementation should treat this as a **cloud connection flow**, n
 That means:
 
 - guest mode works without sign-in
-- connecting Google enables Drive backup/sync
+- connecting Google enables Drive backup and sync
 - disconnecting Google returns to guest mode
 - there is no app-owned backend account model in this phase
 
@@ -375,7 +374,7 @@ Auto-sync may be added later, but it is not required for the first Google Drive 
 The first production goal should focus on:
 
 - manual sync
-- explicit backup/restore actions
+- explicit backup and restore actions
 - correctness of guest vs connected-user flows
 
 ---
@@ -384,35 +383,40 @@ The first production goal should focus on:
 
 ### Phase 1
 
-- add a dedicated local app settings model/store
-- document Google Drive file layout and user flows in code/docs
+- document the now-implemented local app settings model and store accurately in code and docs
+- keep the remote Google Drive file layout and user flows clearly documented
 
 ### Phase 2
 
 - split Web local storage into guest and connected-user namespaces
 - make the app switch cleanly between those modes
+- keep guest data preserved across connect and disconnect transitions
 
 ### Phase 3
 
 - add Google account connection on Web
-- expose connected/disconnected state in the app shell
+- expose connected and disconnected state in the app shell
+- surface the active account identity for namespace selection
 
 ### Phase 4
 
-- implement direct Google Drive backup/sync for:
-  - `bookshelf-backup.json`
-  - `settings.json`
+- replace the fake remote layer with direct Google Drive backup and sync
+- implement direct Google Drive backup and restore for `bookshelf-backup.json`
+- implement direct Google Drive backup and restore for `settings.json`
+- keep V1 sync explicit and manual rather than automatic
 
 ### Phase 5
 
+- implement the connect and disconnect backup decision flows in the UI
 - add `bookshelf-backup-prev.json`
 - add safer backup replacement flow
-- add validation/recovery handling
+- add validation and recovery handling
 
 ### Phase 6
 
 - add cloud backup for cover assets
 - refine sync UX
+- expand tests for namespace switching, sync correctness, and recovery handling
 - evaluate Apple/iCloud later
 
 ---
@@ -429,4 +433,4 @@ These are intentionally out of scope for now:
 - background sync as a launch requirement
 - desktop product support
 
-The current focus is a clean, local-first Web app with direct Google Drive backup/sync.
+The current focus is a clean, local-first Web app with direct Google Drive backup and sync.

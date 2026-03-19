@@ -1,6 +1,6 @@
-# 📚 Bookshelf
+# Bookshelf
 
-Flutter app to manage a personal physical library on the Web with a local-first architecture and direct cloud-drive backup/sync.
+Flutter app to manage a personal physical library on the Web with a local-first architecture and direct cloud-drive backup and sync.
 
 ---
 
@@ -11,7 +11,7 @@ The active product target is now:
 - **Web first**
 - **Guest mode by default**
 - **Local/offline-first usage**
-- **Optional Google Drive connection for backup/sync**
+- **Optional Google Drive connection for backup and sync**
 - **Apple/iCloud later, after the Google flow is stable**
 
 The app is intentionally being kept simple:
@@ -19,7 +19,7 @@ The app is intentionally being kept simple:
 - no backend service
 - no Firebase / Supabase / custom server
 - no cloud database as the runtime source of truth
-- Google Drive is used only as the user's own backup/sync target
+- Google Drive is used only as the user's own backup and sync target
 
 ---
 
@@ -30,11 +30,12 @@ The project already includes:
 - Bookcase CRUD
 - Shelf add/remove/reorder
 - Book add/edit/remove/reorder
-- Drag & drop within shelves and between shelves
-- Global search by title/author
-- Cover/spine display modes
+- Drag and drop within shelves and between shelves
+- Global search by title and author
+- Cover and spine display modes
 - Independent `List / Cover / Spine` modes inside the bookcase details screen
 - Local persistence on Web and native targets
+- Dedicated app settings persistence on Web and native targets
 - Sync metadata and a fake remote sync simulator for architecture validation
 
 The project does **not** yet include:
@@ -42,8 +43,8 @@ The project does **not** yet include:
 - Real Google Drive sync
 - Real Apple/iCloud sync
 - Google account connection flow on Web
-- Dedicated app settings persistence/sync
-- Production-ready cover backup/sync to cloud
+- Guest vs connected-user local storage separation on Web
+- Production-ready cover backup and sync to cloud
 
 ---
 
@@ -72,7 +73,7 @@ The project does **not** yet include:
 
 The app always works from **local data**.
 
-Cloud is treated as a **backup/sync target**, not as the runtime source of truth.
+Cloud is treated as a **backup and sync target**, not as the runtime source of truth.
 
 That means:
 
@@ -100,7 +101,7 @@ The current product direction is to sync directly to the user's own cloud drive:
 
 This is **not** a backend-driven architecture.
 
-The goal is a simple app that uploads/downloads its own backup files and restores local state from them when the user chooses to sync.
+The goal is a simple app that uploads and downloads its own backup files and restores local state from them when the user chooses to sync.
 
 ---
 
@@ -128,14 +129,14 @@ The app stores a full document envelope:
 }
 ```
 
-### Planned settings document
+### Settings document
 
-The Web-first sync plan also includes a dedicated settings file, separate from the main library document.
+The app already persists a dedicated settings document, separate from the main library document.
 
 This keeps:
 
 - library content in `bookshelf-backup.json`
-- app preferences in `settings.json`
+- app preferences in local settings storage today, and later in remote `settings.json`
 
 ---
 
@@ -143,10 +144,10 @@ This keeps:
 
 For Google Drive sync, the intended remote layout is:
 
-- `bookshelf-backup.json` → main library backup
-- `settings.json` → app settings backup
-- `bookshelf-backup-prev.json` → deferred safety copy of the previous backup
-- `covers/` → deferred cover-image backup area
+- `bookshelf-backup.json` -> main library backup
+- `settings.json` -> app settings backup
+- `bookshelf-backup-prev.json` -> deferred safety copy of the previous backup
+- `covers/` -> deferred cover-image backup area
 
 Initial implementation should focus first on:
 
@@ -203,9 +204,12 @@ Important files:
 
 - `lib/core/models/library_document.dart`
 - `lib/core/models/sync_metadata.dart`
+- `lib/core/models/app_settings.dart`
 - `lib/core/services/library_repository.dart`
 - `lib/core/services/web_library_repository.dart`
+- `lib/core/services/web_app_settings_repository.dart`
 - `lib/core/services/file_library_repository.dart`
+- `lib/core/services/file_app_settings_repository.dart`
 - `lib/core/services/sync_engine.dart`
 
 ---
@@ -239,13 +243,13 @@ flutter test
 - View all bookcases
 - Create, rename and soft-delete bookcases
 - Search books globally
-- Switch visual mode between cover/spine
+- Switch visual mode between cover and spine
 - View sync state and simulate remote sync scenarios
 
 ### Bookcase Details
 
-- Add/remove shelves
-- Add/edit/remove books
+- Add and remove shelves
+- Add, edit and remove books
 - Reorder shelves
 - Reorder books
 - Drag books within shelves and between shelves
@@ -255,14 +259,24 @@ flutter test
 
 ## Next Priorities
 
-Recommended next work items:
+Recommended next work items, in order:
 
-1. Add dedicated app settings persistence
-2. Split guest local storage from connected-user local storage on Web
-3. Add Google account connection on Web
-4. Replace the fake remote layer with direct Google Drive backup/sync
-5. Add `bookshelf-backup-prev.json` safety handling
-6. Add cloud backup for cover images
+1. Split guest local storage from connected-user local storage on Web.
+   This is the foundation for correct login and logout behavior and must land before real Google integration.
+2. Add Google account connection on Web.
+   The app needs explicit connected and disconnected account state before Drive sync can be real.
+3. Replace the fake remote layer with direct Google Drive backup and sync.
+   Keep V1 focused on explicit backup and restore, not complex automatic merging.
+4. Sync the two core files first: `bookshelf-backup.json` and `settings.json`.
+   These are the minimum files needed for a usable cloud-backed Web release.
+5. Implement the connect and disconnect decision flows in the UI.
+   On connect, the app should offer upload-local or load-cloud when appropriate; on disconnect, it should return to guest data cleanly.
+6. Add `bookshelf-backup-prev.json` safety handling.
+   This is the first hardening step after basic Drive backup and restore works.
+7. Add cloud backup for cover images.
+   This should come after JSON backup is reliable.
+8. Expand tests around namespace switching, sync correctness, and recovery flows.
+   This is required before calling the Web-first Google Drive flow complete.
 
 ---
 

@@ -3,13 +3,25 @@ import 'dart:typed_data';
 import '../models/cover_asset.dart';
 import 'cover_storage_service.dart';
 import 'web_database_factory.dart';
+import 'web_database_opener.dart';
+import 'web_storage_namespace.dart';
 
 class WebCoverStorageService implements CoverStorageService {
+  WebCoverStorageService({
+    WebStorageNamespace namespace = WebStorageNamespace.guest,
+    WebDatabaseOpener databaseOpener = openLibraryDatabase,
+  }) : _namespace = namespace,
+       _databaseOpener = databaseOpener;
+
   static const _storeName = 'cover_assets';
+  static const _remoteCoverPrefix = 'remote_cover_';
+
+  final WebStorageNamespace _namespace;
+  final WebDatabaseOpener _databaseOpener;
 
   @override
   Future<List<CoverAsset>> listCovers() async {
-    final database = await openLibraryDatabase();
+    final database = await _databaseOpener();
     final transaction = database.transaction(_storeName, 'readonly');
     final records = await transaction.objectStore(_storeName).getAll();
     await transaction.completed;
@@ -17,17 +29,24 @@ class WebCoverStorageService implements CoverStorageService {
 
     return records
         .map((record) => Map<String, dynamic>.from(record as Map))
-        .map((record) => CoverAsset.fromJson(
-              Map<String, dynamic>.from(record['metadata'] as Map),
-            ))
+        .where(_isLocalRecordForNamespace)
+        .map(
+          (record) => CoverAsset.fromJson(
+            Map<String, dynamic>.from(record['metadata'] as Map),
+          ),
+        )
         .toList();
   }
 
   @override
   Future<void> deleteCover(String assetId) async {
-    final database = await openLibraryDatabase();
+    final database = await _databaseOpener();
     final transaction = database.transaction(_storeName, 'readwrite');
-    await transaction.objectStore(_storeName).delete(assetId);
+    final store = transaction.objectStore(_storeName);
+    await store.delete(_namespace.scopedCoverKey(assetId));
+    if (_namespace.isGuest) {
+      await store.delete(assetId);
+    }
     await transaction.completed;
     database.close();
   }
@@ -82,13 +101,13 @@ class WebCoverStorageService implements CoverStorageService {
       updatedAt: now,
     );
 
-    final database = await openLibraryDatabase();
+    final database = await _databaseOpener();
     final transaction = database.transaction(_storeName, 'readwrite');
     await transaction.objectStore(_storeName).put({
-      'id': id,
+      'id': _namespace.scopedCoverKey(id),
       'metadata': asset.toJson(),
       'bytes': bytes,
-    }, id);
+    }, _namespace.scopedCoverKey(id));
     await transaction.completed;
     database.close();
 
@@ -96,17 +115,37 @@ class WebCoverStorageService implements CoverStorageService {
   }
 
   Future<Map<String, dynamic>?> _readRecord(String assetId) async {
-    final database = await openLibraryDatabase();
+    final database = await _databaseOpener();
     final transaction = database.transaction(_storeName, 'readonly');
-    final rawRecord = await transaction.objectStore(_storeName).getObject(assetId);
+    final store = transaction.objectStore(_storeName);
+    final scopedRecord = await store.getObject(
+      _namespace.scopedCoverKey(assetId),
+    );
+    final legacyRecord = _namespace.isGuest
+        ? await store.getObject(assetId)
+        : null;
     await transaction.completed;
     database.close();
 
+    final rawRecord = scopedRecord ?? legacyRecord;
     if (rawRecord == null) {
       return null;
     }
 
     return Map<String, dynamic>.from(rawRecord as Map);
+  }
+
+  bool _isLocalRecordForNamespace(Map<String, dynamic> record) {
+    final recordKey = record['id'] as String?;
+    if (recordKey == null || recordKey.startsWith(_remoteCoverPrefix)) {
+      return false;
+    }
+
+    if (_namespace.isScopedCoverRecordKey(recordKey)) {
+      return true;
+    }
+
+    return _namespace.isGuest && !recordKey.contains('::');
   }
 
   String _generateAssetId() {
