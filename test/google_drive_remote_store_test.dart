@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -28,17 +29,17 @@ void main() {
 
         await store.saveRemoteDocument(_documentWithRevision('rev-2'));
 
-        expect(client.files['bookshelf-backup-prev.json'], isNotNull);
+        expect(client.textFiles['bookshelf-backup-prev.json'], isNotNull);
         expect(
           LibraryDocument.fromJson(
-            jsonDecode(client.files['bookshelf-backup-prev.json']!)
+            jsonDecode(client.textFiles['bookshelf-backup-prev.json']!)
                 as Map<String, dynamic>,
           ).syncMetadata.lastKnownRemoteRevision,
           'rev-1',
         );
         expect(
           LibraryDocument.fromJson(
-            jsonDecode(client.files['bookshelf-backup.json']!)
+            jsonDecode(client.textFiles['bookshelf-backup.json']!)
                 as Map<String, dynamic>,
           ).syncMetadata.lastKnownRemoteRevision,
           'rev-2',
@@ -103,6 +104,101 @@ void main() {
         expect(await store.loadRemoteSettings(), isNull);
       },
     );
+
+    test('save and load remote cover stores metadata and bytes', () async {
+      final client = _FakeDriveHttpClient();
+      final store = GoogleDriveRemoteStore(
+        authClient: const _FakeGoogleDriveAuthClient(),
+        connectionLabel: 'reader@example.com',
+        httpClient: client,
+      );
+      final asset = CoverAsset(
+        id: 'cover_dune',
+        mimeType: 'image/jpeg',
+        fileExtension: 'jpg',
+        byteLength: 4,
+        createdAt: DateTime.utc(2026, 3, 19, 10),
+        updatedAt: DateTime.utc(2026, 3, 19, 10),
+      );
+      final bytes = Uint8List.fromList([1, 2, 3, 4]);
+
+      await store.saveRemoteCover(asset, bytes);
+
+      final loadedAsset = await store.loadRemoteCover(asset.id);
+      final loadedBytes = await store.loadRemoteCoverBytes(asset.id);
+
+      expect(loadedAsset, isNotNull);
+      expect(loadedAsset!.mimeType, 'image/jpeg');
+      expect(loadedBytes, bytes);
+      expect(client.binaryFiles['cover-bytes-cover_dune.jpg'], bytes);
+    });
+
+    test('listRemoteCovers returns metadata files only', () async {
+      final client = _FakeDriveHttpClient();
+      final store = GoogleDriveRemoteStore(
+        authClient: const _FakeGoogleDriveAuthClient(),
+        connectionLabel: 'reader@example.com',
+        httpClient: client,
+      );
+
+      await store.saveRemoteCover(
+        CoverAsset(
+          id: 'cover_a',
+          mimeType: 'image/png',
+          fileExtension: 'png',
+          byteLength: 2,
+          createdAt: DateTime.utc(2026, 3, 19, 10),
+          updatedAt: DateTime.utc(2026, 3, 19, 10),
+        ),
+        Uint8List.fromList([9, 8]),
+      );
+      await store.saveRemoteCover(
+        CoverAsset(
+          id: 'cover_b',
+          mimeType: 'image/jpeg',
+          fileExtension: 'jpg',
+          byteLength: 3,
+          createdAt: DateTime.utc(2026, 3, 19, 11),
+          updatedAt: DateTime.utc(2026, 3, 19, 11),
+        ),
+        Uint8List.fromList([7, 6, 5]),
+      );
+
+      final covers = await store.listRemoteCovers();
+
+      expect(covers.map((cover) => cover.id), ['cover_a', 'cover_b']);
+    });
+
+    test('deleteRemoteCover removes metadata and bytes files', () async {
+      final client = _FakeDriveHttpClient();
+      final store = GoogleDriveRemoteStore(
+        authClient: const _FakeGoogleDriveAuthClient(),
+        connectionLabel: 'reader@example.com',
+        httpClient: client,
+      );
+      final asset = CoverAsset(
+        id: 'cover_cleanup',
+        mimeType: 'image/png',
+        fileExtension: 'png',
+        byteLength: 2,
+        createdAt: DateTime.utc(2026, 3, 19, 10),
+        updatedAt: DateTime.utc(2026, 3, 19, 10),
+      );
+
+      await store.saveRemoteCover(asset, Uint8List.fromList([4, 2]));
+      await store.deleteRemoteCover(asset.id);
+
+      expect(await store.loadRemoteCover(asset.id), isNull);
+      expect(await store.loadRemoteCoverBytes(asset.id), isNull);
+      expect(
+        client.binaryFiles.containsKey('cover-bytes-cover_cleanup.png'),
+        isFalse,
+      );
+      expect(
+        client.textFiles.containsKey('cover-meta-cover_cleanup.json'),
+        isFalse,
+      );
+    });
   });
 }
 
@@ -135,7 +231,9 @@ class _FakeDriveHttpClient extends http.BaseClient {
         final id = _allocateId(entry.key);
         _filesByName[entry.key] = _StoredDriveFile(
           id: id,
-          content: entry.value,
+          name: entry.key,
+          bytes: Uint8List.fromList(utf8.encode(entry.value)),
+          mimeType: 'application/json',
         );
       }
     }
@@ -144,8 +242,16 @@ class _FakeDriveHttpClient extends http.BaseClient {
   final Map<String, _StoredDriveFile> _filesByName = {};
   int _idCounter = 0;
 
-  Map<String, String> get files => {
-    for (final entry in _filesByName.entries) entry.key: entry.value.content,
+  Map<String, String> get textFiles => {
+    for (final entry in _filesByName.entries)
+      if (entry.value.mimeType == 'application/json')
+        entry.key: utf8.decode(entry.value.bytes),
+  };
+
+  Map<String, Uint8List> get binaryFiles => {
+    for (final entry in _filesByName.entries)
+      if (entry.value.mimeType != 'application/json')
+        entry.key: entry.value.bytes,
   };
 
   @override
@@ -155,27 +261,29 @@ class _FakeDriveHttpClient extends http.BaseClient {
     }
 
     if (request.method == 'GET' && request.url.path == '/drive/v3/files') {
-      final fileName = _extractFileNameFromQuery(
-        request.url.queryParameters['q'],
-      );
-      final file = _filesByName[fileName];
+      final matches = _matchFiles(request.url.queryParameters['q']);
       final body = jsonEncode({
-        'files': file == null
-            ? <Map<String, String>>[]
-            : [
-                {'id': file.id, 'name': fileName},
-              ],
+        'files': matches
+            .map((file) => {'id': file.id, 'name': file.name})
+            .toList(),
       });
-      return _ok(body);
+      return _okBytes(Uint8List.fromList(utf8.encode(body)));
     }
 
     if (request.method == 'GET' &&
         request.url.queryParameters['alt'] == 'media') {
       final file = _fileById(_fileIdFromPath(request.url.path));
       if (file == null) {
-        return _response(404, '');
+        return _responseBytes(404, Uint8List(0));
       }
-      return _ok(file.content);
+      return _okBytes(file.bytes);
+    }
+
+    if (request.method == 'DELETE' &&
+        request.url.path.startsWith('/drive/v3/files/')) {
+      final fileId = _fileIdFromPath(request.url.path);
+      _filesByName.removeWhere((_, file) => file.id == fileId);
+      return _responseBytes(204, Uint8List(0));
     }
 
     if ((request.method == 'POST' || request.method == 'PATCH') &&
@@ -187,9 +295,11 @@ class _FakeDriveHttpClient extends http.BaseClient {
       final fileId = existingId ?? _allocateId(uploaded.name);
       _filesByName[uploaded.name] = _StoredDriveFile(
         id: fileId,
-        content: uploaded.content,
+        name: uploaded.name,
+        bytes: uploaded.bytes,
+        mimeType: uploaded.mimeType,
       );
-      return _ok('{"id":"$fileId"}');
+      return _okBytes(Uint8List.fromList(utf8.encode('{"id":"$fileId"}')));
     }
 
     throw UnsupportedError(
@@ -211,66 +321,113 @@ class _FakeDriveHttpClient extends http.BaseClient {
 
   String _fileIdFromPath(String path) => path.split('/').last;
 
-  String _extractFileNameFromQuery(String? query) {
+  List<_StoredDriveFile> _matchFiles(String? query) {
     if (query == null) {
       throw ArgumentError('Missing q parameter.');
     }
-    final match = RegExp("name='([^']+)'").firstMatch(query);
-    if (match == null) {
-      throw ArgumentError('Could not parse file name from query: $query');
+
+    final exact = RegExp("name='([^']+)' and trashed=false").firstMatch(query);
+    if (exact != null) {
+      final file = _filesByName[exact.group(1)!];
+      return file == null ? const [] : [file];
     }
-    return match.group(1)!;
+
+    final contains = RegExp(
+      "name contains '([^']+)' and trashed=false",
+    ).firstMatch(query);
+    if (contains != null) {
+      final prefix = contains.group(1)!;
+      return _filesByName.values
+          .where((file) => file.name.contains(prefix))
+          .toList()
+        ..sort((left, right) => left.name.compareTo(right.name));
+    }
+
+    throw ArgumentError('Unsupported query: $query');
   }
 
   _MultipartUpload _parseMultipartUpload(http.Request request) {
     final contentType = request.headers['Content-Type']!;
     final boundary = contentType.split('boundary=').last;
-    final segments = request.body.split('--$boundary');
+    final body = latin1.decode(request.bodyBytes);
+    final segments = body.split('--$boundary');
     final metadataPart = segments[1];
-    final contentPart = segments[2];
+    final bytesPart = segments[2];
 
-    String extractJsonBody(String part) {
-      final splitMarker = '\r\n\r\n';
-      final start = part.indexOf(splitMarker);
-      if (start == -1) {
-        throw StateError('Multipart body is missing JSON content.');
+    _ParsedPart parsePart(String part) {
+      final headerSeparator = '\r\n\r\n';
+      final separatorIndex = part.indexOf(headerSeparator);
+      if (separatorIndex == -1) {
+        throw StateError('Multipart body is missing content.');
       }
-      return part.substring(start + splitMarker.length).trim();
+      final headersText = part.substring(0, separatorIndex);
+      var contentText = part.substring(separatorIndex + headerSeparator.length);
+      if (contentText.endsWith('\r\n')) {
+        contentText = contentText.substring(0, contentText.length - 2);
+      }
+      final mimeMatch = RegExp(
+        'Content-Type: ([^\r\n]+)',
+      ).firstMatch(headersText);
+      return _ParsedPart(
+        mimeType: mimeMatch?.group(1)?.trim() ?? 'application/octet-stream',
+        bytes: Uint8List.fromList(latin1.encode(contentText)),
+      );
     }
 
-    final metadataJson = extractJsonBody(metadataPart);
-    final contentJson = extractJsonBody(contentPart);
-    final metadata = jsonDecode(metadataJson) as Map<String, dynamic>;
+    final metadata = parsePart(metadataPart);
+    final payload = parsePart(bytesPart);
+    final metadataJson = utf8.decode(metadata.bytes);
+    final decoded = jsonDecode(metadataJson) as Map<String, dynamic>;
 
     return _MultipartUpload(
-      name: metadata['name'] as String,
-      content: contentJson,
+      name: decoded['name'] as String,
+      mimeType: payload.mimeType,
+      bytes: payload.bytes,
     );
   }
 
-  http.StreamedResponse _ok(String body) => _response(200, body);
+  http.StreamedResponse _okBytes(Uint8List body) => _responseBytes(200, body);
 
-  http.StreamedResponse _response(int statusCode, String body) {
+  http.StreamedResponse _responseBytes(int statusCode, Uint8List body) {
     return http.StreamedResponse(
-      Stream<List<int>>.value(utf8.encode(body)),
+      Stream<List<int>>.value(body),
       statusCode,
-      headers: {'content-type': 'application/json'},
+      headers: const {'content-type': 'application/json'},
     );
   }
 }
 
 class _StoredDriveFile {
-  const _StoredDriveFile({required this.id, required this.content});
+  const _StoredDriveFile({
+    required this.id,
+    required this.name,
+    required this.bytes,
+    required this.mimeType,
+  });
 
   final String id;
-  final String content;
+  final String name;
+  final Uint8List bytes;
+  final String mimeType;
 }
 
 class _MultipartUpload {
-  const _MultipartUpload({required this.name, required this.content});
+  const _MultipartUpload({
+    required this.name,
+    required this.mimeType,
+    required this.bytes,
+  });
 
   final String name;
-  final String content;
+  final String mimeType;
+  final Uint8List bytes;
+}
+
+class _ParsedPart {
+  const _ParsedPart({required this.mimeType, required this.bytes});
+
+  final String mimeType;
+  final Uint8List bytes;
 }
 
 LibraryDocument _documentWithRevision(String revision) {
