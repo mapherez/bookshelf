@@ -4,15 +4,12 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/models.dart';
+import 'app_storage_paths.dart';
 import 'library_repository.dart';
 import 'library_seed_data.dart';
 
 class FileLibraryRepository extends LibraryRepository {
   FileLibraryRepository();
-
-  static const _libraryFolderName = 'MyLibrary';
-  static const _booksFileName = 'books.json';
-  static const _coversFolderName = 'covers';
 
   @override
   Future<LibraryDocument> loadDocument() async {
@@ -44,7 +41,7 @@ class FileLibraryRepository extends LibraryRepository {
   Future<Directory> _ensureLibraryRoot() async {
     final documentsDirectory = await getApplicationDocumentsDirectory();
     final libraryRoot = Directory(
-      '${documentsDirectory.path}${Platform.pathSeparator}$_libraryFolderName',
+      '${documentsDirectory.path}${Platform.pathSeparator}${AppStoragePaths.libraryFolderName}',
     );
 
     if (!await libraryRoot.exists()) {
@@ -52,7 +49,7 @@ class FileLibraryRepository extends LibraryRepository {
     }
 
     final coversDirectory = Directory(
-      '${libraryRoot.path}${Platform.pathSeparator}$_coversFolderName',
+      '${libraryRoot.path}${Platform.pathSeparator}${AppStoragePaths.coversFolderName}',
     );
 
     if (!await coversDirectory.exists()) {
@@ -65,7 +62,7 @@ class FileLibraryRepository extends LibraryRepository {
   Future<File> _ensureBooksFile() async {
     final libraryRoot = await _ensureLibraryRoot();
     final booksFile = File(
-      '${libraryRoot.path}${Platform.pathSeparator}$_booksFileName',
+      '${libraryRoot.path}${Platform.pathSeparator}${AppStoragePaths.booksFileName}',
     );
 
     if (!await booksFile.exists()) {

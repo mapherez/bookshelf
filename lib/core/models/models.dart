@@ -1,3 +1,4 @@
+export 'app_settings.dart';
 export 'book.dart';
 export 'bookcase.dart';
 export 'cover_asset.dart';
