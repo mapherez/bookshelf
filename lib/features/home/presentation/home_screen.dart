@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/models/models.dart';
+import '../../../core/services/app_settings_repository.dart';
 import '../../../core/services/cover_storage_service.dart';
 import '../../../core/services/file_library_repository.dart';
 import '../../../core/services/library_repository.dart';
@@ -14,11 +15,13 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.repository,
+    required this.settingsRepository,
     required this.coverStorageService,
     required this.syncEngine,
   });
 
   final LibraryRepository repository;
+  final AppSettingsRepository settingsRepository;
   final CoverStorageService coverStorageService;
   final SyncEngine syncEngine;
 
@@ -39,6 +42,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _libraryFuture = widget.repository.loadLibrary();
+    _loadSettings();
     _loadSyncSnapshot();
   }
 
@@ -53,6 +57,28 @@ class _HomeScreenState extends State<HomeScreen> {
       _libraryFuture = widget.repository.loadLibrary();
     });
     await _loadSyncSnapshot();
+  }
+
+  Future<void> _loadSettings() async {
+    final settings = await widget.settingsRepository.loadSettings();
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _displayMode = settings.displayMode;
+    });
+  }
+
+  Future<void> _updateDisplayMode(LibraryDisplayMode displayMode) async {
+    setState(() {
+      _displayMode = displayMode;
+    });
+
+    final currentSettings = await widget.settingsRepository.loadSettings();
+    await widget.settingsRepository.saveSettings(
+      currentSettings.copyWith(displayMode: displayMode),
+    );
   }
 
   Future<void> _loadSyncSnapshot() async {
@@ -124,7 +150,7 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Resolver conflito'),
         content: const Text(
-          'Foram encontradas alterações em local e remoto. Escolhe qual versão deve prevalecer.',
+          'Foram encontradas altera��es em local e remoto. Escolhe qual vers�o deve prevalecer.',
         ),
         actions: [
           TextButton(
@@ -392,7 +418,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 controller: _searchController,
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search),
-                  hintText: 'Pesquisar por título ou autor',
+                  hintText: 'Pesquisar por t�tulo ou autor',
                   suffixIcon: _searchQuery.isEmpty
                       ? null
                       : IconButton(
@@ -433,11 +459,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ],
                     selected: {_displayMode},
-                    onSelectionChanged: (selection) {
-                      setState(() {
-                        _displayMode = selection.first;
-                      });
-                    },
+                    onSelectionChanged: (selection) =>
+                        _updateDisplayMode(selection.first),
                   ),
                 ],
               ),
@@ -536,7 +559,7 @@ class _BookcaseCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              Text('${bookcase.activeShelves.length} shelves · $totalBooks books'),
+              Text('${bookcase.activeShelves.length} shelves � $totalBooks books'),
               const SizedBox(height: 16),
               for (var index = 0; index < bookcase.activeShelves.length; index++)
                 Padding(
@@ -567,9 +590,9 @@ class _EmptyLibraryState extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: const [
-            Text('Ainda não tens bookcases.'),
+            Text('Ainda n�o tens bookcases.'),
             SizedBox(height: 8),
-            Text('Usa o botão + para criar a primeira.'),
+            Text('Usa o bot�o + para criar a primeira.'),
           ],
         ),
       ),
@@ -697,7 +720,7 @@ class _SearchResultsSection extends StatelessWidget {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(result.book.title),
-                subtitle: Text('${result.book.author} · ${result.locationLabel}'),
+                subtitle: Text('${result.book.author} � ${result.locationLabel}'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => onOpenBookcase(result.bookcase),
               ),
@@ -736,12 +759,12 @@ class _SyncSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final summary = switch (report?.outcome) {
-      SyncOutcome.upToDate => 'Local e remoto já estão alinhados.',
-      SyncOutcome.pushedLocalToRemote => 'Não existia remoto. O próximo sync vai publicar os dados locais.',
-      SyncOutcome.pulledRemoteToLocal => 'Existe uma versão remota mais recente pronta para ser aplicada.',
-      SyncOutcome.mergedAutomatically => 'Existem diferenças que podem ser sincronizadas automaticamente.',
-      SyncOutcome.conflict => 'Há conflitos que exigem decisão do utilizador.',
-      null => 'Sync ainda não verificado nesta sessão.',
+      SyncOutcome.upToDate => 'Local e remoto j� est�o alinhados.',
+      SyncOutcome.pushedLocalToRemote => 'N�o existia remoto. O pr�ximo sync vai publicar os dados locais.',
+      SyncOutcome.pulledRemoteToLocal => 'Existe uma vers�o remota mais recente pronta para ser aplicada.',
+      SyncOutcome.mergedAutomatically => 'Existem diferen�as que podem ser sincronizadas automaticamente.',
+      SyncOutcome.conflict => 'H� conflitos que exigem decis�o do utilizador.',
+      null => 'Sync ainda n�o verificado nesta sess�o.',
     };
 
     return Card(
@@ -759,7 +782,7 @@ class _SyncSection extends StatelessWidget {
               style: Theme.of(context).textTheme.bodySmall,
             ),
             Text(
-              'Remote: ${snapshot?.remoteLabel ?? 'N/A'} · ${_formatMetadata(snapshot?.remoteMetadata)}',
+              'Remote: ${snapshot?.remoteLabel ?? 'N/A'} � ${_formatMetadata(snapshot?.remoteMetadata)}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             if (report?.hasConflicts == true) ...[
@@ -918,11 +941,11 @@ class _ConflictRecommendationBanner extends StatelessWidget {
     final recommendation = _recommendedSide(conflict);
     final text = switch (recommendation) {
       _ConflictSide.local =>
-        'Sugestão: manter a versão local, porque é a mais recente.',
+        'Sugest�o: manter a vers�o local, porque � a mais recente.',
       _ConflictSide.remote =>
-        'Sugestão: usar a versão remota, porque é a mais recente.',
+        'Sugest�o: usar a vers�o remota, porque � a mais recente.',
       _ConflictSide.none =>
-        'As duas versões parecem equivalentes. Escolhe a que fizer mais sentido.',
+        'As duas vers�es parecem equivalentes. Escolhe a que fizer mais sentido.',
     };
 
     return Container(
@@ -996,15 +1019,15 @@ String _conflictTitle(SyncConflict conflict) {
     'book' => 'Conflito num livro',
     'shelf' => 'Conflito numa shelf',
     'bookcase' => 'Conflito numa bookcase',
-    _ => 'Conflito de sincronização',
+    _ => 'Conflito de sincroniza��o',
   };
 }
 
 String _conflictSubtitle(SyncConflict conflict) {
   return switch (conflict.entityType) {
-    'book' => 'Os dados deste livro foram alterados em dois sítios.',
-    'shelf' => 'A ordem ou composição desta shelf mudou em dois sítios.',
-    'bookcase' => 'A estrutura desta bookcase mudou em dois sítios.',
+    'book' => 'Os dados deste livro foram alterados em dois s�tios.',
+    'shelf' => 'A ordem ou composi��o desta shelf mudou em dois s�tios.',
+    'bookcase' => 'A estrutura desta bookcase mudou em dois s�tios.',
     _ => conflict.description,
   };
 }
@@ -1056,7 +1079,7 @@ String _formatShortDate(DateTime? value) {
   final day = local.day.toString().padLeft(2, '0');
   final hour = local.hour.toString().padLeft(2, '0');
   final minute = local.minute.toString().padLeft(2, '0');
-  return '$day/$month ${local.year} · $hour:$minute';
+  return '$day/$month ${local.year} � $hour:$minute';
 }
 
 enum _BookcaseMenuAction { rename, delete }
@@ -1111,7 +1134,7 @@ class _BookcaseDialogState extends State<_BookcaseDialog> {
             decoration: const InputDecoration(labelText: 'Nome'),
           ),
           const SizedBox(height: 16),
-          Text('Número de shelves: $_shelfCount'),
+          Text('N�mero de shelves: $_shelfCount'),
           Slider(
             value: _shelfCount.toDouble(),
             min: 1,

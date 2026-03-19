@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:bookshelf/app/app.dart';
 import 'package:bookshelf/core/models/models.dart';
+import 'package:bookshelf/core/services/in_memory_app_settings_repository.dart';
 import 'package:bookshelf/core/services/in_memory_cover_storage_service.dart';
 import 'package:bookshelf/core/services/in_memory_library_repository.dart';
 
@@ -24,6 +25,7 @@ void main() {
     await tester.pumpWidget(
       PersonalLibraryApp(
         repository: InMemoryLibraryRepository(),
+        settingsRepository: InMemoryAppSettingsRepository(),
         coverStorageService: InMemoryCoverStorageService(),
       ),
     );
@@ -42,6 +44,7 @@ void main() {
         repository: InMemoryLibraryRepository(
           initialData: LibraryData.empty(),
         ),
+        settingsRepository: InMemoryAppSettingsRepository(),
         coverStorageService: InMemoryCoverStorageService(),
       ),
     );
@@ -63,6 +66,7 @@ void main() {
     await tester.pumpWidget(
       PersonalLibraryApp(
         repository: InMemoryLibraryRepository(),
+        settingsRepository: InMemoryAppSettingsRepository(),
         coverStorageService: InMemoryCoverStorageService(),
       ),
     );
@@ -73,7 +77,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Gerir shelves e comeÃ§ar a organizar livros.'),
+      find.text('Gerir shelves e começar a organizar livros.'),
       findsOneWidget,
     );
     expect(find.text('Shelf 1'), findsOneWidget);
@@ -85,6 +89,7 @@ void main() {
     await tester.pumpWidget(
       PersonalLibraryApp(
         repository: InMemoryLibraryRepository(),
+        settingsRepository: InMemoryAppSettingsRepository(),
         coverStorageService: InMemoryCoverStorageService(),
       ),
     );
@@ -112,6 +117,7 @@ void main() {
     await tester.pumpWidget(
       PersonalLibraryApp(
         repository: InMemoryLibraryRepository(),
+        settingsRepository: InMemoryAppSettingsRepository(),
         coverStorageService: InMemoryCoverStorageService(),
       ),
     );
@@ -122,15 +128,18 @@ void main() {
 
     expect(find.text('Resultados'), findsOneWidget);
     expect(find.text('Dune'), findsOneWidget);
-    expect(find.text('Frank Herbert Â· Shelf 1 Â· Sala'), findsOneWidget);
+    expect(find.text('Frank Herbert · Shelf 1 · Sala'), findsOneWidget);
   });
 
   testWidgets('User can switch visual mode', (tester) async {
+    final settingsRepository = InMemoryAppSettingsRepository();
+
     await setFullHdSurface(tester);
 
     await tester.pumpWidget(
       PersonalLibraryApp(
         repository: InMemoryLibraryRepository(),
+        settingsRepository: settingsRepository,
         coverStorageService: InMemoryCoverStorageService(),
       ),
     );
@@ -141,5 +150,33 @@ void main() {
 
     expect(find.text('Modo visual'), findsOneWidget);
     expect(find.text('Sala'), findsOneWidget);
+    expect(
+      (await settingsRepository.loadSettings()).displayMode,
+      LibraryDisplayMode.spine,
+    );
+  });
+
+  testWidgets('Saved visual mode is loaded on startup', (tester) async {
+    await setFullHdSurface(tester);
+
+    await tester.pumpWidget(
+      PersonalLibraryApp(
+        repository: InMemoryLibraryRepository(),
+        settingsRepository: InMemoryAppSettingsRepository(
+          initialSettings: const AppSettings(
+            schemaVersion: 1,
+            displayMode: LibraryDisplayMode.spine,
+          ),
+        ),
+        coverStorageService: InMemoryCoverStorageService(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final segmentedButton = tester.widget<SegmentedButton<LibraryDisplayMode>>(
+      find.byType(SegmentedButton<LibraryDisplayMode>),
+    );
+
+    expect(segmentedButton.selected, {LibraryDisplayMode.spine});
   });
 }
