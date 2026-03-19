@@ -3,9 +3,15 @@ import 'dart:typed_data';
 import '../models/models.dart';
 
 abstract class FakeRemoteStore {
+  bool get isAvailable;
+
   Future<LibraryDocument?> loadRemoteDocument();
 
   Future<void> saveRemoteDocument(LibraryDocument document);
+
+  Future<AppSettings?> loadRemoteSettings();
+
+  Future<void> saveRemoteSettings(AppSettings settings);
 
   Future<List<CoverAsset>> listRemoteCovers();
 

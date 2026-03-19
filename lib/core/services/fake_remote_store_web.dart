@@ -7,7 +7,11 @@ import 'web_database_factory.dart';
 
 class WebFakeRemoteStore implements FakeRemoteStore {
   static const _documentKey = 'remote_library_document';
+  static const _settingsKey = 'remote_app_settings';
   static const _remoteCoverPrefix = 'remote_cover_';
+
+  @override
+  bool get isAvailable => true;
 
   @override
   Future<List<CoverAsset>> listRemoteCovers() async {
@@ -19,10 +23,16 @@ class WebFakeRemoteStore implements FakeRemoteStore {
 
     return records
         .map((record) => Map<String, dynamic>.from(record as Map))
-        .where((record) => (record['id'] as String?)?.startsWith(_remoteCoverPrefix) ?? false)
-        .map((record) => CoverAsset.fromJson(
-              Map<String, dynamic>.from(record['metadata'] as Map),
-            ))
+        .where(
+          (record) =>
+              (record['id'] as String?)?.startsWith(_remoteCoverPrefix) ??
+              false,
+        )
+        .map(
+          (record) => CoverAsset.fromJson(
+            Map<String, dynamic>.from(record['metadata'] as Map),
+          ),
+        )
         .toList();
   }
 
@@ -39,7 +49,9 @@ class WebFakeRemoteStore implements FakeRemoteStore {
       return null;
     }
 
-    return LibraryDocument.fromJson(jsonDecode(rawJson) as Map<String, dynamic>);
+    return LibraryDocument.fromJson(
+      jsonDecode(rawJson) as Map<String, dynamic>,
+    );
   }
 
   @override
@@ -47,8 +59,39 @@ class WebFakeRemoteStore implements FakeRemoteStore {
     final database = await openLibraryDatabase();
     final transaction = database.transaction('documents', 'readwrite');
     final store = transaction.objectStore('documents');
-    final encoded = const JsonEncoder.withIndent('  ').convert(document.toJson());
+    final encoded = const JsonEncoder.withIndent(
+      '  ',
+    ).convert(document.toJson());
     await store.put(encoded, _documentKey);
+    await transaction.completed;
+    database.close();
+  }
+
+  @override
+  Future<AppSettings?> loadRemoteSettings() async {
+    final database = await openLibraryDatabase();
+    final transaction = database.transaction('settings', 'readonly');
+    final store = transaction.objectStore('settings');
+    final rawJson = await store.getObject(_settingsKey) as String?;
+    await transaction.completed;
+    database.close();
+
+    if (rawJson == null || rawJson.trim().isEmpty) {
+      return null;
+    }
+
+    return AppSettings.fromJson(jsonDecode(rawJson) as Map<String, dynamic>);
+  }
+
+  @override
+  Future<void> saveRemoteSettings(AppSettings settings) async {
+    final database = await openLibraryDatabase();
+    final transaction = database.transaction('settings', 'readwrite');
+    final store = transaction.objectStore('settings');
+    final encoded = const JsonEncoder.withIndent(
+      '  ',
+    ).convert(settings.toJson());
+    await store.put(encoded, _settingsKey);
     await transaction.completed;
     database.close();
   }
@@ -99,7 +142,9 @@ class WebFakeRemoteStore implements FakeRemoteStore {
   Future<void> deleteRemoteCover(String assetId) async {
     final database = await openLibraryDatabase();
     final transaction = database.transaction('cover_assets', 'readwrite');
-    await transaction.objectStore('cover_assets').delete(_remoteCoverKey(assetId));
+    await transaction
+        .objectStore('cover_assets')
+        .delete(_remoteCoverKey(assetId));
     await transaction.completed;
     database.close();
   }
@@ -112,8 +157,9 @@ class WebFakeRemoteStore implements FakeRemoteStore {
   Future<Map<String, dynamic>?> _readRemoteCoverRecord(String assetId) async {
     final database = await openLibraryDatabase();
     final transaction = database.transaction('cover_assets', 'readonly');
-    final rawRecord =
-        await transaction.objectStore('cover_assets').getObject(_remoteCoverKey(assetId));
+    final rawRecord = await transaction
+        .objectStore('cover_assets')
+        .getObject(_remoteCoverKey(assetId));
     await transaction.completed;
     database.close();
 

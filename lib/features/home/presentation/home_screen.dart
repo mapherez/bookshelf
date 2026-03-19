@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/models/models.dart';
 import '../../../core/services/app_settings_repository.dart';
 import '../../../core/services/cover_storage_service.dart';
+import '../../../core/services/connection_flow_types.dart';
 import '../../../core/services/file_library_repository.dart';
 import '../../../core/services/library_repository.dart';
 import '../../../core/services/sync_engine.dart';
@@ -18,12 +19,25 @@ class HomeScreen extends StatefulWidget {
     required this.settingsRepository,
     required this.coverStorageService,
     required this.syncEngine,
+    required this.connectionSession,
+    this.canManageConnection = false,
+    this.onConnectGoogle,
+    this.onDisconnectGoogle,
   });
 
   final LibraryRepository repository;
   final AppSettingsRepository settingsRepository;
   final CoverStorageService coverStorageService;
   final SyncEngine syncEngine;
+  final ConnectionSession connectionSession;
+  final bool canManageConnection;
+  final Future<ConnectionFlowResult> Function({
+    required String email,
+    String? displayName,
+    required ConnectionImportPrompter promptForImportChoice,
+  })?
+  onConnectGoogle;
+  final Future<void> Function()? onDisconnectGoogle;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -144,21 +158,140 @@ class _HomeScreenState extends State<HomeScreen> {
     await _loadSyncSnapshot();
   }
 
+  Future<void> _promptConnectGoogle() async {
+    final onConnectGoogle = widget.onConnectGoogle;
+    if (onConnectGoogle == null) {
+      return;
+    }
+
+    final result = await showDialog<_GoogleConnectionFormResult>(
+      context: context,
+      builder: (context) => const _GoogleConnectionDialog(),
+    );
+
+    if (result == null) {
+      return;
+    }
+
+    final flowResult = await onConnectGoogle(
+      email: result.email,
+      displayName: result.displayName,
+      promptForImportChoice: _promptConnectionImportChoice,
+    );
+    if (!mounted) {
+      return;
+    }
+
+    final message = switch (flowResult.disposition) {
+      ConnectionFlowDisposition.uploadedLocalData =>
+        'Local guest data was uploaded into the connected Google workspace.',
+      ConnectionFlowDisposition.loadedCloudBackup =>
+        'The Google Drive backup was restored into the connected workspace.',
+      ConnectionFlowDisposition.connected =>
+        flowResult.remoteBackupExists
+            ? 'Google connected. The existing connected workspace was kept as-is.'
+            : 'Google connected. You can upload local data or sync later from the connected workspace.',
+    };
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<ConnectionImportChoice?> _promptConnectionImportChoice(
+    ConnectionImportPrompt prompt,
+  ) async {
+    if (prompt.remoteBackupExists) {
+      return showDialog<ConnectionImportChoice>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Google backup found'),
+          content: Text(
+            'A backup already exists in ${prompt.remoteLabel}. Choose whether to upload the current guest data or load the cloud backup into this connected workspace.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Keep current workspace'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(
+                context,
+              ).pop(ConnectionImportChoice.uploadLocalData),
+              child: const Text('Upload local data'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(
+                context,
+              ).pop(ConnectionImportChoice.loadCloudBackup),
+              child: const Text('Load cloud backup'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (!prompt.guestDataExists) {
+      return null;
+    }
+
+    return showDialog<ConnectionImportChoice>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Upload guest data?'),
+        content: Text(
+          'No backup was found in ${prompt.remoteLabel}. Upload the current guest data so this Google account starts with the same library and settings?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(
+              context,
+            ).pop(ConnectionImportChoice.uploadLocalData),
+            child: const Text('Upload local data'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _disconnectGoogle() async {
+    final onDisconnectGoogle = widget.onDisconnectGoogle;
+    if (onDisconnectGoogle == null) {
+      return;
+    }
+
+    await onDisconnectGoogle();
+    if (!mounted) {
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Disconnected Google. Guest data is active again.'),
+      ),
+    );
+  }
+
   Future<void> _resolveConflict() async {
     final resolution = await showDialog<ConflictResolution>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Resolver conflito'),
         content: const Text(
-          'Foram encontradas altera��es em local e remoto. Escolhe qual vers�o deve prevalecer.',
+          'Foram encontradas altera??es em local e remoto. Escolhe qual vers?o deve prevalecer.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(ConflictResolution.keepLocal),
+            onPressed: () =>
+                Navigator.of(context).pop(ConflictResolution.keepLocal),
             child: const Text('Manter local'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(context).pop(ConflictResolution.keepRemote),
+            onPressed: () =>
+                Navigator.of(context).pop(ConflictResolution.keepRemote),
             child: const Text('Usar remoto'),
           ),
         ],
@@ -322,14 +455,20 @@ class _HomeScreenState extends State<HomeScreen> {
     final results = <BookSearchResult>[];
 
     for (final bookcase in libraryData.activeBookcases) {
-      for (var shelfIndex = 0;
-          shelfIndex < bookcase.activeShelves.length;
-          shelfIndex++) {
+      for (
+        var shelfIndex = 0;
+        shelfIndex < bookcase.activeShelves.length;
+        shelfIndex++
+      ) {
         final shelf = bookcase.activeShelves[shelfIndex];
 
         for (final book in shelf.activeBooks) {
-          final matchesTitle = book.title.toLowerCase().contains(normalizedQuery);
-          final matchesAuthor = book.author.toLowerCase().contains(normalizedQuery);
+          final matchesTitle = book.title.toLowerCase().contains(
+            normalizedQuery,
+          );
+          final matchesAuthor = book.author.toLowerCase().contains(
+            normalizedQuery,
+          );
 
           if (matchesTitle || matchesAuthor) {
             results.add(
@@ -357,17 +496,15 @@ class _HomeScreenState extends State<HomeScreen> {
         final searchResults = _searchBooks(libraryData);
         final repository = widget.repository;
         final libraryPathFuture = switch (repository) {
-          FileLibraryRepository fileRepository => fileRepository
-              .getLibraryRootPath(),
-          WebLibraryRepository webRepository => webRepository.getLibraryRootPath(),
+          FileLibraryRepository fileRepository =>
+            fileRepository.getLibraryRootPath(),
+          WebLibraryRepository webRepository =>
+            webRepository.getLibraryRootPath(),
           _ => Future<String>.value('In-memory preview'),
         };
 
         return Scaffold(
-          appBar: AppBar(
-            title: const Text('Bookshelf'),
-            centerTitle: false,
-          ),
+          appBar: AppBar(title: const Text('Bookshelf'), centerTitle: false),
           body: ListView(
             padding: const EdgeInsets.all(24),
             children: [
@@ -381,6 +518,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: Theme.of(context).textTheme.bodyLarge,
               ),
               const SizedBox(height: 12),
+              _ConnectionSection(
+                session: widget.connectionSession,
+                canManageConnection: widget.canManageConnection,
+                onConnectGoogle: _promptConnectGoogle,
+                onDisconnectGoogle: _disconnectGoogle,
+              ),
+              const SizedBox(height: 16),
               FutureBuilder<String>(
                 future: libraryPathFuture,
                 builder: (context, pathSnapshot) {
@@ -418,7 +562,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 controller: _searchController,
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search),
-                  hintText: 'Pesquisar por t�tulo ou autor',
+                  hintText: 'Pesquisar por t?tulo ou autor',
                   suffixIcon: _searchQuery.isEmpty
                       ? null
                       : IconButton(
@@ -471,7 +615,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   onOpenBookcase: (bookcase) => _openBookcase(bookcase),
                 ),
               if (_searchQuery.isNotEmpty) const SizedBox(height: 24),
-              if (libraryData.activeBookcases.isEmpty) const _EmptyLibraryState(),
+              if (libraryData.activeBookcases.isEmpty)
+                const _EmptyLibraryState(),
               for (final bookcase in libraryData.activeBookcases)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 16),
@@ -559,9 +704,15 @@ class _BookcaseCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              Text('${bookcase.activeShelves.length} shelves � $totalBooks books'),
+              Text(
+                '${bookcase.activeShelves.length} shelves - $totalBooks books',
+              ),
               const SizedBox(height: 16),
-              for (var index = 0; index < bookcase.activeShelves.length; index++)
+              for (
+                var index = 0;
+                index < bookcase.activeShelves.length;
+                index++
+              )
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: _ShelfPreview(
@@ -590,9 +741,9 @@ class _EmptyLibraryState extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: const [
-            Text('Ainda n�o tens bookcases.'),
+            Text('Ainda n?o tens bookcases.'),
             SizedBox(height: 8),
-            Text('Usa o bot�o + para criar a primeira.'),
+            Text('Usa o bot?o + para criar a primeira.'),
           ],
         ),
       ),
@@ -642,11 +793,11 @@ class _ShelfPreview extends StatelessWidget {
                     width: 36,
                     height: 52,
                     borderRadius: 6,
-                    textStyle:
-                        Theme.of(context).textTheme.labelMedium?.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                            ),
+                    textStyle: Theme.of(context).textTheme.labelMedium
+                        ?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
                   ),
               ],
             )
@@ -720,7 +871,9 @@ class _SearchResultsSection extends StatelessWidget {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(result.book.title),
-                subtitle: Text('${result.book.author} � ${result.locationLabel}'),
+                subtitle: Text(
+                  '${result.book.author} ? ${result.locationLabel}',
+                ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => onOpenBookcase(result.bookcase),
               ),
@@ -729,6 +882,153 @@ class _SearchResultsSection extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ConnectionSection extends StatelessWidget {
+  const _ConnectionSection({
+    required this.session,
+    required this.canManageConnection,
+    required this.onConnectGoogle,
+    required this.onDisconnectGoogle,
+  });
+
+  final ConnectionSession session;
+  final bool canManageConnection;
+  final Future<void> Function() onConnectGoogle;
+  final Future<void> Function() onDisconnectGoogle;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = session.isGuest ? 'Guest mode active' : 'Google connected';
+    final subtitle = session.isGuest
+        ? 'Local guest data is active. Connect a Google account to switch workspaces and decide whether to upload local data or load a cloud backup.'
+        : 'Active account: ${session.summaryLabel}';
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Google connection',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 8),
+            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(subtitle),
+            const SizedBox(height: 8),
+            Text(
+              canManageConnection
+                  ? 'On connect, the app checks Google Drive for an existing backup and guides you through upload-local or load-cloud.'
+                  : 'Connection controls are disabled in this injected preview configuration.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (session.isGuest)
+                  FilledButton(
+                    onPressed: canManageConnection ? onConnectGoogle : null,
+                    child: const Text('Connect Google'),
+                  ),
+                if (session.isConnected)
+                  OutlinedButton(
+                    onPressed: canManageConnection ? onDisconnectGoogle : null,
+                    child: const Text('Disconnect'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GoogleConnectionDialog extends StatefulWidget {
+  const _GoogleConnectionDialog();
+
+  @override
+  State<_GoogleConnectionDialog> createState() =>
+      _GoogleConnectionDialogState();
+}
+
+class _GoogleConnectionDialogState extends State<_GoogleConnectionDialog> {
+  late final TextEditingController _emailController;
+  late final TextEditingController _displayNameController;
+
+  @override
+  void initState() {
+    super.initState();
+    _emailController = TextEditingController();
+    _displayNameController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _displayNameController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Connect Google'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _emailController,
+            autofocus: true,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'Google email'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _displayNameController,
+            decoration: const InputDecoration(
+              labelText: 'Display name (optional)',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final email = _emailController.text.trim();
+            final displayName = _displayNameController.text.trim();
+            if (email.isEmpty) {
+              return;
+            }
+
+            Navigator.of(context).pop(
+              _GoogleConnectionFormResult(
+                email: email,
+                displayName: displayName.isEmpty ? null : displayName,
+              ),
+            );
+          },
+          child: const Text('Connect'),
+        ),
+      ],
+    );
+  }
+}
+
+class _GoogleConnectionFormResult {
+  const _GoogleConnectionFormResult({required this.email, this.displayName});
+
+  final String email;
+  final String? displayName;
 }
 
 class _SyncSection extends StatelessWidget {
@@ -759,12 +1059,15 @@ class _SyncSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final summary = switch (report?.outcome) {
-      SyncOutcome.upToDate => 'Local e remoto j� est�o alinhados.',
-      SyncOutcome.pushedLocalToRemote => 'N�o existia remoto. O pr�ximo sync vai publicar os dados locais.',
-      SyncOutcome.pulledRemoteToLocal => 'Existe uma vers�o remota mais recente pronta para ser aplicada.',
-      SyncOutcome.mergedAutomatically => 'Existem diferen�as que podem ser sincronizadas automaticamente.',
-      SyncOutcome.conflict => 'H� conflitos que exigem decis�o do utilizador.',
-      null => 'Sync ainda n�o verificado nesta sess�o.',
+      SyncOutcome.upToDate => 'Local e remoto j? est?o alinhados.',
+      SyncOutcome.pushedLocalToRemote =>
+        'N?o existia remoto. O pr?ximo sync vai publicar os dados locais.',
+      SyncOutcome.pulledRemoteToLocal =>
+        'Existe uma vers?o remota mais recente pronta para ser aplicada.',
+      SyncOutcome.mergedAutomatically =>
+        'Existem diferen?as que podem ser sincronizadas automaticamente.',
+      SyncOutcome.conflict => 'H? conflitos que exigem decis?o do utilizador.',
+      null => 'Sync ainda n?o verificado nesta sess?o.',
     };
 
     return Card(
@@ -782,7 +1085,7 @@ class _SyncSection extends StatelessWidget {
               style: Theme.of(context).textTheme.bodySmall,
             ),
             Text(
-              'Remote: ${snapshot?.remoteLabel ?? 'N/A'} � ${_formatMetadata(snapshot?.remoteMetadata)}',
+              'Remote: ${snapshot?.remoteLabel ?? 'N/A'} | ${_formatMetadata(snapshot?.remoteMetadata)}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             if (report?.hasConflicts == true) ...[
@@ -790,7 +1093,10 @@ class _SyncSection extends StatelessWidget {
               for (final conflict in report!.conflicts)
                 Container(
                   margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 14,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.orange.shade50,
                     borderRadius: BorderRadius.circular(12),
@@ -810,9 +1116,8 @@ class _SyncSection extends StatelessWidget {
                               children: [
                                 Text(
                                   _conflictTitle(conflict),
-                                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                  style: Theme.of(context).textTheme.titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w600),
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
@@ -898,9 +1203,7 @@ class _SyncSection extends StatelessWidget {
 }
 
 class _ConflictTypeChip extends StatelessWidget {
-  const _ConflictTypeChip({
-    required this.entityType,
-  });
+  const _ConflictTypeChip({required this.entityType});
 
   final String entityType;
 
@@ -921,18 +1224,16 @@ class _ConflictTypeChip extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          fontWeight: FontWeight.bold,
-        ),
+        style: Theme.of(
+          context,
+        ).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.bold),
       ),
     );
   }
 }
 
 class _ConflictRecommendationBanner extends StatelessWidget {
-  const _ConflictRecommendationBanner({
-    required this.conflict,
-  });
+  const _ConflictRecommendationBanner({required this.conflict});
 
   final SyncConflict conflict;
 
@@ -941,11 +1242,11 @@ class _ConflictRecommendationBanner extends StatelessWidget {
     final recommendation = _recommendedSide(conflict);
     final text = switch (recommendation) {
       _ConflictSide.local =>
-        'Sugest�o: manter a vers�o local, porque � a mais recente.',
+        'Sugest?o: manter a vers?o local, porque ? a mais recente.',
       _ConflictSide.remote =>
-        'Sugest�o: usar a vers�o remota, porque � a mais recente.',
+        'Sugest?o: usar a vers?o remota, porque ? a mais recente.',
       _ConflictSide.none =>
-        'As duas vers�es parecem equivalentes. Escolhe a que fizer mais sentido.',
+        'As duas vers?es parecem equivalentes. Escolhe a que fizer mais sentido.',
     };
 
     return Container(
@@ -955,10 +1256,7 @@ class _ConflictRecommendationBanner extends StatelessWidget {
         color: Colors.orange.shade100,
         borderRadius: BorderRadius.circular(10),
       ),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
+      child: Text(text, style: Theme.of(context).textTheme.bodySmall),
     );
   }
 }
@@ -992,15 +1290,12 @@ class _ConflictVersionCard extends StatelessWidget {
         children: [
           Text(
             title,
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 6),
-          Text(
-            value,
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
+          Text(value, style: Theme.of(context).textTheme.bodyMedium),
           const SizedBox(height: 6),
           Text(
             'Atualizado: ${_formatShortDate(updatedAt)}',
@@ -1019,15 +1314,15 @@ String _conflictTitle(SyncConflict conflict) {
     'book' => 'Conflito num livro',
     'shelf' => 'Conflito numa shelf',
     'bookcase' => 'Conflito numa bookcase',
-    _ => 'Conflito de sincroniza��o',
+    _ => 'Conflito de sincroniza??o',
   };
 }
 
 String _conflictSubtitle(SyncConflict conflict) {
   return switch (conflict.entityType) {
-    'book' => 'Os dados deste livro foram alterados em dois s�tios.',
-    'shelf' => 'A ordem ou composi��o desta shelf mudou em dois s�tios.',
-    'bookcase' => 'A estrutura desta bookcase mudou em dois s�tios.',
+    'book' => 'Os dados deste livro foram alterados em dois s?tios.',
+    'shelf' => 'A ordem ou composi??o desta shelf mudou em dois s?tios.',
+    'bookcase' => 'A estrutura desta bookcase mudou em dois s?tios.',
     _ => conflict.description,
   };
 }
@@ -1079,7 +1374,7 @@ String _formatShortDate(DateTime? value) {
   final day = local.day.toString().padLeft(2, '0');
   final hour = local.hour.toString().padLeft(2, '0');
   final minute = local.minute.toString().padLeft(2, '0');
-  return '$day/$month ${local.year} � $hour:$minute';
+  return '$day/$month ${local.year} | $hour:$minute';
 }
 
 enum _BookcaseMenuAction { rename, delete }
@@ -1134,7 +1429,7 @@ class _BookcaseDialogState extends State<_BookcaseDialog> {
             decoration: const InputDecoration(labelText: 'Nome'),
           ),
           const SizedBox(height: 16),
-          Text('N�mero de shelves: $_shelfCount'),
+          Text('N?mero de shelves: $_shelfCount'),
           Slider(
             value: _shelfCount.toDouble(),
             min: 1,

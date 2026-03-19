@@ -10,19 +10,24 @@ import 'fake_remote_store.dart';
 class FileFakeRemoteStore implements FakeRemoteStore {
   static const _libraryFolderName = 'MyLibrary';
   static const _remoteFileName = 'remote_books.json';
+  static const _remoteSettingsFileName = 'remote_settings.json';
   static const _remoteCoversFolderName = 'remote_covers';
+
+  @override
+  bool get isAvailable => true;
 
   @override
   Future<List<CoverAsset>> listRemoteCovers() async {
     final directory = await _remoteCoversDirectory();
     final entities = await directory.list().toList();
-    final metadataFiles = entities
-        .whereType<File>()
-        .where((file) => file.path.endsWith('.json'));
+    final metadataFiles = entities.whereType<File>().where(
+      (file) => file.path.endsWith('.json'),
+    );
 
     final assets = <CoverAsset>[];
     for (final file in metadataFiles) {
-      final decoded = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      final decoded =
+          jsonDecode(await file.readAsString()) as Map<String, dynamic>;
       assets.add(CoverAsset.fromJson(decoded));
     }
 
@@ -52,6 +57,28 @@ class FileFakeRemoteStore implements FakeRemoteStore {
   }
 
   @override
+  Future<AppSettings?> loadRemoteSettings() async {
+    final file = await _remoteSettingsFile();
+    if (!await file.exists()) {
+      return null;
+    }
+
+    final raw = await file.readAsString();
+    if (raw.trim().isEmpty) {
+      return null;
+    }
+
+    return AppSettings.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  }
+
+  @override
+  Future<void> saveRemoteSettings(AppSettings settings) async {
+    final file = await _remoteSettingsFile();
+    final encoder = const JsonEncoder.withIndent('  ');
+    await file.writeAsString(encoder.convert(settings.toJson()));
+  }
+
+  @override
   Future<CoverAsset?> loadRemoteCover(String assetId) async {
     final metadataFile = await _remoteCoverMetadataFile(assetId);
     if (!await metadataFile.exists()) {
@@ -70,7 +97,10 @@ class FileFakeRemoteStore implements FakeRemoteStore {
       return null;
     }
 
-    final binaryFile = await _remoteCoverBinaryFile(asset.id, asset.fileExtension);
+    final binaryFile = await _remoteCoverBinaryFile(
+      asset.id,
+      asset.fileExtension,
+    );
     if (!await binaryFile.exists()) {
       return null;
     }
@@ -81,7 +111,10 @@ class FileFakeRemoteStore implements FakeRemoteStore {
   @override
   Future<void> saveRemoteCover(CoverAsset asset, Uint8List bytes) async {
     final metadataFile = await _remoteCoverMetadataFile(asset.id);
-    final binaryFile = await _remoteCoverBinaryFile(asset.id, asset.fileExtension);
+    final binaryFile = await _remoteCoverBinaryFile(
+      asset.id,
+      asset.fileExtension,
+    );
 
     await metadataFile.writeAsString(jsonEncode(asset.toJson()), flush: true);
     await binaryFile.writeAsBytes(bytes, flush: true);
@@ -99,7 +132,10 @@ class FileFakeRemoteStore implements FakeRemoteStore {
       return;
     }
 
-    final binaryFile = await _remoteCoverBinaryFile(asset.id, asset.fileExtension);
+    final binaryFile = await _remoteCoverBinaryFile(
+      asset.id,
+      asset.fileExtension,
+    );
     if (await binaryFile.exists()) {
       await binaryFile.delete();
     }
@@ -112,29 +148,32 @@ class FileFakeRemoteStore implements FakeRemoteStore {
   }
 
   Future<File> _remoteFile() async {
-    final documentsDirectory = await getApplicationDocumentsDirectory();
-    final libraryRoot = Directory(
-      '${documentsDirectory.path}${Platform.pathSeparator}$_libraryFolderName',
-    );
+    final libraryRoot = await _libraryRoot();
+    return File('${libraryRoot.path}${Platform.pathSeparator}$_remoteFileName');
+  }
 
-    if (!await libraryRoot.exists()) {
-      await libraryRoot.create(recursive: true);
-    }
-
+  Future<File> _remoteSettingsFile() async {
+    final libraryRoot = await _libraryRoot();
     return File(
-      '${libraryRoot.path}${Platform.pathSeparator}$_remoteFileName',
+      '${libraryRoot.path}${Platform.pathSeparator}$_remoteSettingsFileName',
     );
   }
 
-  Future<Directory> _remoteCoversDirectory() async {
+  Future<Directory> _libraryRoot() async {
     final documentsDirectory = await getApplicationDocumentsDirectory();
     final libraryRoot = Directory(
       '${documentsDirectory.path}${Platform.pathSeparator}$_libraryFolderName',
     );
+
     if (!await libraryRoot.exists()) {
       await libraryRoot.create(recursive: true);
     }
 
+    return libraryRoot;
+  }
+
+  Future<Directory> _remoteCoversDirectory() async {
+    final libraryRoot = await _libraryRoot();
     final remoteCovers = Directory(
       '${libraryRoot.path}${Platform.pathSeparator}$_remoteCoversFolderName',
     );

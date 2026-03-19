@@ -1,4 +1,5 @@
 import '../models/models.dart';
+import 'app_settings_repository.dart';
 import 'cover_storage_service.dart';
 import 'fake_remote_store.dart';
 import 'library_repository.dart';
@@ -11,10 +12,7 @@ enum SyncOutcome {
   conflict,
 }
 
-enum ConflictResolution {
-  keepLocal,
-  keepRemote,
-}
+enum ConflictResolution { keepLocal, keepRemote }
 
 class SyncConflict {
   const SyncConflict({
@@ -68,11 +66,13 @@ class SyncEngine {
   const SyncEngine({
     required this.localRepository,
     required this.remoteStore,
+    this.localSettingsRepository,
     this.localCoverStorage,
   });
 
   final LibraryRepository localRepository;
   final FakeRemoteStore remoteStore;
+  final AppSettingsRepository? localSettingsRepository;
   final CoverStorageService? localCoverStorage;
 
   Future<SyncSnapshot> readSnapshot() async {
@@ -118,9 +118,13 @@ class SyncEngine {
     final report = await checkSync();
 
     if (report.remoteDocument == null) {
-      final syncedLocal = _markSynced(report.localDocument, remoteRevision: 'remote-created');
+      final syncedLocal = _markSynced(
+        report.localDocument,
+        remoteRevision: 'remote-created',
+      );
       await localRepository.saveDocument(syncedLocal);
       await remoteStore.saveRemoteDocument(syncedLocal);
+      await _syncSettings(pushLocal: true);
       await _syncReferencedCoverAssets(syncedLocal);
       return SyncReport(
         outcome: SyncOutcome.pushedLocalToRemote,
@@ -130,9 +134,13 @@ class SyncEngine {
     }
 
     if (!report.hasConflicts) {
-      final synced = _markSynced(report.localDocument, remoteRevision: _remoteRevision());
+      final synced = _markSynced(
+        report.localDocument,
+        remoteRevision: _remoteRevision(),
+      );
       await localRepository.saveDocument(synced);
       await remoteStore.saveRemoteDocument(synced);
+      await _syncSettings(pushLocal: true);
       await _syncReferencedCoverAssets(synced);
       return SyncReport(
         outcome: report.outcome,
@@ -143,17 +151,18 @@ class SyncEngine {
 
     final resolved = switch (resolution) {
       ConflictResolution.keepLocal => _markSynced(
-          report.localDocument,
-          remoteRevision: _remoteRevision(),
-        ),
+        report.localDocument,
+        remoteRevision: _remoteRevision(),
+      ),
       ConflictResolution.keepRemote => _markSynced(
-          report.remoteDocument!,
-          remoteRevision: _remoteRevision(),
-        ),
+        report.remoteDocument!,
+        remoteRevision: _remoteRevision(),
+      ),
     };
 
     await localRepository.saveDocument(resolved);
     await remoteStore.saveRemoteDocument(resolved);
+    await _syncSettings(pushLocal: resolution == ConflictResolution.keepLocal);
     await _syncReferencedCoverAssets(resolved);
 
     return SyncReport(
@@ -164,20 +173,45 @@ class SyncEngine {
     );
   }
 
+  Future<void> _syncSettings({required bool pushLocal}) async {
+    final localSettingsRepository = this.localSettingsRepository;
+    if (localSettingsRepository == null) {
+      return;
+    }
+
+    if (pushLocal) {
+      final localSettings = await localSettingsRepository.loadSettings();
+      await remoteStore.saveRemoteSettings(localSettings);
+      return;
+    }
+
+    final remoteSettings = await remoteStore.loadRemoteSettings();
+    if (remoteSettings != null) {
+      await localSettingsRepository.saveSettings(remoteSettings);
+      return;
+    }
+
+    final localSettings = await localSettingsRepository.loadSettings();
+    await remoteStore.saveRemoteSettings(localSettings);
+  }
+
   _MergeResult _mergeDocuments({
     required LibraryDocument localDocument,
     required LibraryDocument remoteDocument,
   }) {
-    final baseline = localDocument.syncMetadata.lastSuccessfulSyncAt ??
+    final baseline =
+        localDocument.syncMetadata.lastSuccessfulSyncAt ??
         remoteDocument.syncMetadata.lastSuccessfulSyncAt;
     final conflicts = <SyncConflict>[];
 
     final mergedBookcases = <Bookcase>[];
     final localMap = {
-      for (final bookcase in localDocument.libraryData.bookcases) bookcase.id: bookcase,
+      for (final bookcase in localDocument.libraryData.bookcases)
+        bookcase.id: bookcase,
     };
     final remoteMap = {
-      for (final bookcase in remoteDocument.libraryData.bookcases) bookcase.id: bookcase,
+      for (final bookcase in remoteDocument.libraryData.bookcases)
+        bookcase.id: bookcase,
     };
     final allIds = {...localMap.keys, ...remoteMap.keys};
 
@@ -209,16 +243,19 @@ class SyncEngine {
     final outcome = conflicts.isNotEmpty
         ? SyncOutcome.conflict
         : remoteDocument.libraryData.toJson().toString() ==
-                localDocument.libraryData.toJson().toString()
-            ? SyncOutcome.upToDate
-            : SyncOutcome.mergedAutomatically;
+              localDocument.libraryData.toJson().toString()
+        ? SyncOutcome.upToDate
+        : SyncOutcome.mergedAutomatically;
 
     final mergedDocument = localDocument.copyWith(
       libraryData: mergedData,
       syncMetadata: localDocument.syncMetadata.copyWith(
-        syncStatus: conflicts.isNotEmpty ? SyncStatus.conflict : SyncStatus.pending,
-        conflictDetectedAt:
-            conflicts.isNotEmpty ? DateTime.now().toUtc() : null,
+        syncStatus: conflicts.isNotEmpty
+            ? SyncStatus.conflict
+            : SyncStatus.pending,
+        conflictDetectedAt: conflicts.isNotEmpty
+            ? DateTime.now().toUtc()
+            : null,
       ),
     );
 
@@ -263,13 +300,10 @@ class SyncEngine {
       );
     }
 
-    final localChanged =
-        baseline == null || local.updatedAt.isAfter(baseline);
+    final localChanged = baseline == null || local.updatedAt.isAfter(baseline);
     final remoteChanged =
         baseline == null || remote.updatedAt.isAfter(baseline);
-    if (localChanged &&
-        remoteChanged &&
-        !_sameBookcaseContent(local, remote)) {
+    if (localChanged && remoteChanged && !_sameBookcaseContent(local, remote)) {
       conflicts.add(
         SyncConflict(
           entityType: 'bookcase',
@@ -297,7 +331,9 @@ class SyncEngine {
       orderedShelves.add(entry.value);
     }
 
-    orderedShelves.sort((left, right) => left.position.compareTo(right.position));
+    orderedShelves.sort(
+      (left, right) => left.position.compareTo(right.position),
+    );
 
     return winner.copyWith(shelves: orderedShelves);
   }
@@ -327,7 +363,8 @@ class SyncEngine {
         continue;
       }
 
-      final localChanged = baseline == null || localBook.updatedAt.isAfter(baseline);
+      final localChanged =
+          baseline == null || localBook.updatedAt.isAfter(baseline);
       final remoteChanged =
           baseline == null || remoteBook.updatedAt.isAfter(baseline);
 
@@ -352,24 +389,27 @@ class SyncEngine {
         );
       }
 
-      mergedBooks[id] =
-          localBook.updatedAt.isAfter(remoteBook.updatedAt) ? localBook : remoteBook;
+      mergedBooks[id] = localBook.updatedAt.isAfter(remoteBook.updatedAt)
+          ? localBook
+          : remoteBook;
     }
 
     final localChanged = baseline == null || local.updatedAt.isAfter(baseline);
-    final remoteChanged = baseline == null || remote.updatedAt.isAfter(baseline);
-    if (localChanged &&
-        remoteChanged &&
-        !_sameShelfStructure(local, remote)) {
+    final remoteChanged =
+        baseline == null || remote.updatedAt.isAfter(baseline);
+    if (localChanged && remoteChanged && !_sameShelfStructure(local, remote)) {
       conflicts.add(
         SyncConflict(
           entityType: 'shelf',
           entityId: local.id,
-          description: 'Both local and remote changed the same shelf in "$bookcaseName".',
+          description:
+              'Both local and remote changed the same shelf in "$bookcaseName".',
           localUpdatedAt: local.updatedAt,
           remoteUpdatedAt: remote.updatedAt,
-          localLabel: 'Shelf in $bookcaseName · ${local.activeBooks.length} books',
-          remoteLabel: 'Shelf in $bookcaseName · ${remote.activeBooks.length} books',
+          localLabel:
+              'Shelf in $bookcaseName ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${local.activeBooks.length} books',
+          remoteLabel:
+              'Shelf in $bookcaseName ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${remote.activeBooks.length} books',
         ),
       );
     }
@@ -398,12 +438,15 @@ class SyncEngine {
   }
 
   bool _sameBookcaseStructure(Bookcase left, Bookcase right) {
-    if (left.deletedAt != right.deletedAt || left.shelves.length != right.shelves.length) {
+    if (left.deletedAt != right.deletedAt ||
+        left.shelves.length != right.shelves.length) {
       return false;
     }
 
-    final leftShelves = [...left.shelves]..sort((a, b) => a.position.compareTo(b.position));
-    final rightShelves = [...right.shelves]..sort((a, b) => a.position.compareTo(b.position));
+    final leftShelves = [...left.shelves]
+      ..sort((a, b) => a.position.compareTo(b.position));
+    final rightShelves = [...right.shelves]
+      ..sort((a, b) => a.position.compareTo(b.position));
 
     for (var index = 0; index < leftShelves.length; index++) {
       if (leftShelves[index].id != rightShelves[index].id ||
@@ -420,8 +463,10 @@ class SyncEngine {
       return false;
     }
 
-    final leftBooks = [...left.books]..sort((a, b) => a.position.compareTo(b.position));
-    final rightBooks = [...right.books]..sort((a, b) => a.position.compareTo(b.position));
+    final leftBooks = [...left.books]
+      ..sort((a, b) => a.position.compareTo(b.position));
+    final rightBooks = [...right.books]
+      ..sort((a, b) => a.position.compareTo(b.position));
 
     if (leftBooks.length != rightBooks.length) {
       return false;
@@ -477,14 +522,14 @@ class SyncEngine {
 
     final notes = book.notes?.trim();
     if (notes == null || notes.isEmpty) {
-      return '${book.title} · ${book.author}';
+      return '${book.title} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${book.author}';
     }
 
-    return '${book.title} · ${book.author} · $notes';
+    return '${book.title} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${book.author} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· $notes';
   }
 
   String _bookcaseSummary(Bookcase bookcase) {
-    return '${bookcase.name} · ${bookcase.activeShelves.length} shelves';
+    return '${bookcase.name} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${bookcase.activeShelves.length} shelves';
   }
 
   Future<void> _syncReferencedCoverAssets(LibraryDocument document) async {
@@ -544,7 +589,9 @@ class SyncEngine {
     await _cleanupOrphanedCoverAssets(referencedAssetIds);
   }
 
-  Future<void> _cleanupOrphanedCoverAssets(Set<String> referencedAssetIds) async {
+  Future<void> _cleanupOrphanedCoverAssets(
+    Set<String> referencedAssetIds,
+  ) async {
     final localStorage = localCoverStorage;
     if (localStorage == null) {
       return;
@@ -601,10 +648,9 @@ class SyncEngine {
   Future<void> simulateRemoteChange() async {
     final localDocument = await localRepository.loadDocument();
     final currentRemote = await remoteStore.loadRemoteDocument();
-    final baseDocument = currentRemote ?? _markSynced(
-      localDocument,
-      remoteRevision: _remoteRevision(),
-    );
+    final baseDocument =
+        currentRemote ??
+        _markSynced(localDocument, remoteRevision: _remoteRevision());
 
     final bookcases = baseDocument.libraryData.bookcases;
     if (bookcases.isEmpty) {
@@ -620,10 +666,7 @@ class SyncEngine {
 
     final updatedRemote = baseDocument.copyWith(
       libraryData: baseDocument.libraryData.copyWith(
-        bookcases: [
-          changedBookcase,
-          ...bookcases.skip(1),
-        ],
+        bookcases: [changedBookcase, ...bookcases.skip(1)],
       ),
       syncMetadata: baseDocument.syncMetadata.copyWith(
         lastLocalChangeAt: now,
@@ -728,10 +771,7 @@ class SyncEngine {
     final localDocument = await localRepository.loadDocument();
     final currentRemote = await remoteStore.loadRemoteDocument();
     return currentRemote ??
-        _markSynced(
-          localDocument,
-          remoteRevision: _remoteRevision(),
-        );
+        _markSynced(localDocument, remoteRevision: _remoteRevision());
   }
 
   Book? _firstBook(LibraryData libraryData) {
@@ -787,10 +827,9 @@ class SyncEngine {
         );
       }).toList();
 
-      final shelfChanged = updatedShelves
-          .asMap()
-          .entries
-          .any((entry) => entry.value != bookcase.shelves[entry.key]);
+      final shelfChanged = updatedShelves.asMap().entries.any(
+        (entry) => entry.value != bookcase.shelves[entry.key],
+      );
 
       if (!shelfChanged) {
         return bookcase;

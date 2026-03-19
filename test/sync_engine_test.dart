@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:bookshelf/core/models/models.dart';
+import 'package:bookshelf/core/services/in_memory_app_settings_repository.dart';
 import 'package:bookshelf/core/services/in_memory_cover_storage_service.dart';
 import 'package:bookshelf/core/services/in_memory_fake_remote_store.dart';
 import 'package:bookshelf/core/services/in_memory_library_repository.dart';
@@ -50,90 +51,117 @@ void main() {
       final report = await engine.checkSync();
 
       expect(report.hasConflicts, isTrue);
-      expect(report.conflicts.any((conflict) => conflict.entityType == 'book'), isTrue);
+      expect(
+        report.conflicts.any((conflict) => conflict.entityType == 'book'),
+        isTrue,
+      );
       expect(
         report.conflicts.any(
-          (conflict) => conflict.description.contains('Remote deleted') ||
+          (conflict) =>
+              conflict.description.contains('Remote deleted') ||
               conflict.description.contains('Local deleted'),
         ),
         isTrue,
       );
     });
 
-    test('book content conflicts do not raise shelf or bookcase conflicts', () async {
-      final baseline = DateTime.utc(2026, 3, 11, 10, 0, 0);
-      final engine = SyncEngine(
-        localRepository: InMemoryLibraryRepository(
-          initialDocument: LibraryDocument(
-            schemaVersion: 1,
-            libraryData: _localBookContentEditDocument(baseline),
-            syncMetadata: SyncMetadata(
-              deviceId: 'local-device',
-              lastLocalChangeAt: baseline.add(const Duration(minutes: 10)),
-              lastSuccessfulSyncAt: baseline,
-              syncStatus: SyncStatus.pending,
-              pendingChanges: 1,
+    test(
+      'book content conflicts do not raise shelf or bookcase conflicts',
+      () async {
+        final baseline = DateTime.utc(2026, 3, 11, 10, 0, 0);
+        final engine = SyncEngine(
+          localRepository: InMemoryLibraryRepository(
+            initialDocument: LibraryDocument(
+              schemaVersion: 1,
+              libraryData: _localBookContentEditDocument(baseline),
+              syncMetadata: SyncMetadata(
+                deviceId: 'local-device',
+                lastLocalChangeAt: baseline.add(const Duration(minutes: 10)),
+                lastSuccessfulSyncAt: baseline,
+                syncStatus: SyncStatus.pending,
+                pendingChanges: 1,
+              ),
             ),
           ),
-        ),
-        remoteStore: InMemoryFakeRemoteStore(
-          initialDocument: LibraryDocument(
-            schemaVersion: 1,
-            libraryData: _remoteBookContentEditDocument(baseline),
-            syncMetadata: SyncMetadata(
-              deviceId: 'remote-device',
-              lastLocalChangeAt: baseline.add(const Duration(minutes: 12)),
-              lastSuccessfulSyncAt: baseline,
-              syncStatus: SyncStatus.pending,
-              pendingChanges: 1,
+          remoteStore: InMemoryFakeRemoteStore(
+            initialDocument: LibraryDocument(
+              schemaVersion: 1,
+              libraryData: _remoteBookContentEditDocument(baseline),
+              syncMetadata: SyncMetadata(
+                deviceId: 'remote-device',
+                lastLocalChangeAt: baseline.add(const Duration(minutes: 12)),
+                lastSuccessfulSyncAt: baseline,
+                syncStatus: SyncStatus.pending,
+                pendingChanges: 1,
+              ),
             ),
           ),
-        ),
-      );
+        );
 
-      final report = await engine.checkSync();
+        final report = await engine.checkSync();
 
-      expect(report.conflicts.where((conflict) => conflict.entityType == 'book'), hasLength(1));
-      expect(report.conflicts.where((conflict) => conflict.entityType == 'shelf'), isEmpty);
-      expect(report.conflicts.where((conflict) => conflict.entityType == 'bookcase'), isEmpty);
-    });
+        expect(
+          report.conflicts.where((conflict) => conflict.entityType == 'book'),
+          hasLength(1),
+        );
+        expect(
+          report.conflicts.where((conflict) => conflict.entityType == 'shelf'),
+          isEmpty,
+        );
+        expect(
+          report.conflicts.where(
+            (conflict) => conflict.entityType == 'bookcase',
+          ),
+          isEmpty,
+        );
+      },
+    );
 
-    test('book position changes raise shelf conflict instead of book conflict', () async {
-      final baseline = DateTime.utc(2026, 3, 11, 10, 0, 0);
-      final engine = SyncEngine(
-        localRepository: InMemoryLibraryRepository(
-          initialDocument: LibraryDocument(
-            schemaVersion: 1,
-            libraryData: _localShelfReorderDocument(baseline),
-            syncMetadata: SyncMetadata(
-              deviceId: 'local-device',
-              lastLocalChangeAt: baseline.add(const Duration(minutes: 10)),
-              lastSuccessfulSyncAt: baseline,
-              syncStatus: SyncStatus.pending,
-              pendingChanges: 1,
+    test(
+      'book position changes raise shelf conflict instead of book conflict',
+      () async {
+        final baseline = DateTime.utc(2026, 3, 11, 10, 0, 0);
+        final engine = SyncEngine(
+          localRepository: InMemoryLibraryRepository(
+            initialDocument: LibraryDocument(
+              schemaVersion: 1,
+              libraryData: _localShelfReorderDocument(baseline),
+              syncMetadata: SyncMetadata(
+                deviceId: 'local-device',
+                lastLocalChangeAt: baseline.add(const Duration(minutes: 10)),
+                lastSuccessfulSyncAt: baseline,
+                syncStatus: SyncStatus.pending,
+                pendingChanges: 1,
+              ),
             ),
           ),
-        ),
-        remoteStore: InMemoryFakeRemoteStore(
-          initialDocument: LibraryDocument(
-            schemaVersion: 1,
-            libraryData: _remoteShelfReorderDocument(baseline),
-            syncMetadata: SyncMetadata(
-              deviceId: 'remote-device',
-              lastLocalChangeAt: baseline.add(const Duration(minutes: 12)),
-              lastSuccessfulSyncAt: baseline,
-              syncStatus: SyncStatus.pending,
-              pendingChanges: 1,
+          remoteStore: InMemoryFakeRemoteStore(
+            initialDocument: LibraryDocument(
+              schemaVersion: 1,
+              libraryData: _remoteShelfReorderDocument(baseline),
+              syncMetadata: SyncMetadata(
+                deviceId: 'remote-device',
+                lastLocalChangeAt: baseline.add(const Duration(minutes: 12)),
+                lastSuccessfulSyncAt: baseline,
+                syncStatus: SyncStatus.pending,
+                pendingChanges: 1,
+              ),
             ),
           ),
-        ),
-      );
+        );
 
-      final report = await engine.checkSync();
+        final report = await engine.checkSync();
 
-      expect(report.conflicts.where((conflict) => conflict.entityType == 'shelf'), hasLength(1));
-      expect(report.conflicts.where((conflict) => conflict.entityType == 'book'), isEmpty);
-    });
+        expect(
+          report.conflicts.where((conflict) => conflict.entityType == 'shelf'),
+          hasLength(1),
+        );
+        expect(
+          report.conflicts.where((conflict) => conflict.entityType == 'book'),
+          isEmpty,
+        );
+      },
+    );
 
     test('sync with keepRemote applies remote resolution', () async {
       final baseline = DateTime.utc(2026, 3, 11, 10, 0, 0);
@@ -172,7 +200,10 @@ void main() {
         resolution: ConflictResolution.keepRemote,
       );
 
-      final syncedBook = result.localDocument.libraryData.bookcases
+      final syncedBook = result
+          .localDocument
+          .libraryData
+          .bookcases
           .first
           .shelves
           .first
@@ -201,12 +232,37 @@ void main() {
       final shelf = remoteDocument!.libraryData.bookcases
           .firstWhere((bookcase) => bookcase.id == 'bookcase-living-room')
           .shelves
-          .firstWhere((currentShelf) => currentShelf.id == 'shelf-living-room-1');
+          .firstWhere(
+            (currentShelf) => currentShelf.id == 'shelf-living-room-1',
+          );
       final orderedIds = shelf.activeBooks.map((book) => book.id).toList();
 
       expect(orderedIds, ['book-foundation', 'book-dune']);
     });
 
+    test('sync also backs up app settings to the remote store', () async {
+      final repository = InMemoryLibraryRepository(
+        initialDocument: sampleLibraryDocument,
+      );
+      final settingsRepository = InMemoryAppSettingsRepository(
+        initialSettings: const AppSettings(
+          schemaVersion: 1,
+          displayMode: LibraryDisplayMode.spine,
+        ),
+      );
+      final remoteStore = InMemoryFakeRemoteStore();
+      final engine = SyncEngine(
+        localRepository: repository,
+        localSettingsRepository: settingsRepository,
+        remoteStore: remoteStore,
+      );
+
+      await engine.sync();
+
+      final remoteSettings = await remoteStore.loadRemoteSettings();
+      expect(remoteSettings, isNotNull);
+      expect(remoteSettings!.displayMode, LibraryDisplayMode.spine);
+    });
     test('sync pushes referenced local cover assets to remote store', () async {
       final localCoverStorage = InMemoryCoverStorageService();
       final localAsset = await localCoverStorage.saveCover(
@@ -427,7 +483,6 @@ LibraryData _remoteShelfReorderDocument(DateTime baseline) {
     }).toList(),
   );
 }
-
 
 LibraryData _localDeleteDocument(DateTime baseline) {
   return sampleLibraryData.copyWith(

@@ -6,11 +6,17 @@ import 'fake_remote_store.dart';
 class InMemoryFakeRemoteStore implements FakeRemoteStore {
   InMemoryFakeRemoteStore({
     LibraryDocument? initialDocument,
-  }) : _document = initialDocument;
+    AppSettings? initialSettings,
+  }) : _document = initialDocument,
+       _settings = initialSettings;
 
   LibraryDocument? _document;
+  AppSettings? _settings;
   final Map<String, CoverAsset> _coverAssets = {};
   final Map<String, Uint8List> _coverBytes = {};
+
+  @override
+  bool get isAvailable => true;
 
   @override
   Future<List<CoverAsset>> listRemoteCovers() async {
@@ -25,6 +31,16 @@ class InMemoryFakeRemoteStore implements FakeRemoteStore {
   @override
   Future<void> saveRemoteDocument(LibraryDocument document) async {
     _document = document;
+  }
+
+  @override
+  Future<AppSettings?> loadRemoteSettings() async {
+    return _settings;
+  }
+
+  @override
+  Future<void> saveRemoteSettings(AppSettings settings) async {
+    _settings = settings;
   }
 
   @override
