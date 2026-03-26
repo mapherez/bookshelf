@@ -13,14 +13,13 @@ class InMemoryConnectionSessionService extends ConnectionSessionService {
   }
 
   @override
-  Future<ConnectionSession> connectGoogle({
-    required String email,
-    String? displayName,
-  }) async {
+  Future<ConnectionSession> connectGoogle() async {
+    // For non-web environments/tests we don't have real OAuth.
+    // We still expose a "connected" session so the rest of the app works.
     _session = ConnectionSession.google(
-      accountId: email,
-      email: email,
-      displayName: displayName,
+      accountId: 'in-memory@example.com',
+      email: 'in-memory@example.com',
+      displayName: 'In Memory',
     );
     return _session;
   }

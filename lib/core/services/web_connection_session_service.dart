@@ -39,14 +39,8 @@ class WebConnectionSessionService extends ConnectionSessionService {
   }
 
   @override
-  Future<ConnectionSession> connectGoogle({
-    required String email,
-    String? displayName,
-  }) async {
-    final session = await _createGoogleSession(
-      fallbackEmail: email,
-      fallbackDisplayName: displayName,
-    );
+  Future<ConnectionSession> connectGoogle() async {
+    final session = await _createGoogleSession();
 
     final database = await _databaseOpener();
     final transaction = database.transaction('settings', 'readwrite');
@@ -74,23 +68,18 @@ class WebConnectionSessionService extends ConnectionSessionService {
     return const ConnectionSession.guest();
   }
 
-  Future<ConnectionSession> _createGoogleSession({
-    required String fallbackEmail,
-    String? fallbackDisplayName,
-  }) async {
-    if (_authClient.isConfigured && GoogleDriveConfig.isConfigured) {
-      final profile = await _authClient.fetchCurrentUserProfile();
-      return ConnectionSession.google(
-        accountId: profile.email,
-        email: profile.email,
-        displayName: profile.displayName,
+  Future<ConnectionSession> _createGoogleSession() async {
+    if (!_authClient.isConfigured) {
+      throw StateError(
+        'Google OAuth is not configured. Set GOOGLE_DRIVE_CLIENT_ID and ensure the Google Identity Services script loads.',
       );
     }
 
+    final profile = await _authClient.fetchCurrentUserProfile();
     return ConnectionSession.google(
-      accountId: fallbackEmail,
-      email: fallbackEmail,
-      displayName: fallbackDisplayName,
+      accountId: profile.email,
+      email: profile.email,
+      displayName: profile.displayName,
     );
   }
 }

@@ -69,8 +69,6 @@ class _PersonalLibraryAppState extends State<PersonalLibraryApp> {
   }
 
   Future<ConnectionFlowResult> _connectGoogle({
-    required String email,
-    String? displayName,
     required ConnectionImportPrompter promptForImportChoice,
   }) async {
     final guestServices = _buildServicesForSession(_session);
@@ -81,10 +79,7 @@ class _PersonalLibraryAppState extends State<PersonalLibraryApp> {
       settings: guestSettings,
     );
 
-    final session = await _connectionSessionService.connectGoogle(
-      email: email,
-      displayName: displayName,
-    );
+    final session = await _connectionSessionService.connectGoogle();
     final connectedServices = _buildServicesForSession(session);
     final remoteStore = connectedServices.remoteStore;
 

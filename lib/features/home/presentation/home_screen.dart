@@ -32,8 +32,6 @@ class HomeScreen extends StatefulWidget {
   final ConnectionSession connectionSession;
   final bool canManageConnection;
   final Future<ConnectionFlowResult> Function({
-    required String email,
-    String? displayName,
     required ConnectionImportPrompter promptForImportChoice,
   })?
   onConnectGoogle;
@@ -164,20 +162,20 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    final result = await showDialog<_GoogleConnectionFormResult>(
-      context: context,
-      builder: (context) => const _GoogleConnectionDialog(),
-    );
-
-    if (result == null) {
+    ConnectionFlowResult flowResult;
+    try {
+      flowResult = await onConnectGoogle(
+        promptForImportChoice: _promptConnectionImportChoice,
+      );
+    } on StateError catch (e) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message ?? e.toString())),
+      );
       return;
     }
-
-    final flowResult = await onConnectGoogle(
-      email: result.email,
-      displayName: result.displayName,
-      promptForImportChoice: _promptConnectionImportChoice,
-    );
     if (!mounted) {
       return;
     }
@@ -947,88 +945,6 @@ class _ConnectionSection extends StatelessWidget {
       ),
     );
   }
-}
-
-class _GoogleConnectionDialog extends StatefulWidget {
-  const _GoogleConnectionDialog();
-
-  @override
-  State<_GoogleConnectionDialog> createState() =>
-      _GoogleConnectionDialogState();
-}
-
-class _GoogleConnectionDialogState extends State<_GoogleConnectionDialog> {
-  late final TextEditingController _emailController;
-  late final TextEditingController _displayNameController;
-
-  @override
-  void initState() {
-    super.initState();
-    _emailController = TextEditingController();
-    _displayNameController = TextEditingController();
-  }
-
-  @override
-  void dispose() {
-    _emailController.dispose();
-    _displayNameController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Connect Google'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _emailController,
-            autofocus: true,
-            keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(labelText: 'Google email'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _displayNameController,
-            decoration: const InputDecoration(
-              labelText: 'Display name (optional)',
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            final email = _emailController.text.trim();
-            final displayName = _displayNameController.text.trim();
-            if (email.isEmpty) {
-              return;
-            }
-
-            Navigator.of(context).pop(
-              _GoogleConnectionFormResult(
-                email: email,
-                displayName: displayName.isEmpty ? null : displayName,
-              ),
-            );
-          },
-          child: const Text('Connect'),
-        ),
-      ],
-    );
-  }
-}
-
-class _GoogleConnectionFormResult {
-  const _GoogleConnectionFormResult({required this.email, this.displayName});
-
-  final String email;
-  final String? displayName;
 }
 
 class _SyncSection extends StatelessWidget {
