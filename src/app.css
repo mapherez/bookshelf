@@ -235,6 +235,30 @@ body:has(dialog[open], .showNav) {
   & .drawer::backdrop {
     background: light-dark(#161f2852, #07090ca8);
   }
+  & .scanner {
+    position: relative;
+    overflow: hidden;
+    border-radius: 14px;
+    aspect-ratio: 3 / 2;
+    background: #122335;
+    flex-shrink: 0;
+  }
+  & .scanner video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  & .scanner::after {
+    content: '';
+    position: absolute;
+    inset: 30% 6%;
+    border: 2px solid #fff;
+    border-radius: 9px;
+    box-shadow:
+      0 0 0 100vmax #08192a80,
+      0 0 2px #08192a inset;
+  }
   & .drawer > * {
     flex-shrink: 0;
   }

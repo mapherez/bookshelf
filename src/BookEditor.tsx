@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { active, now, uid, type Book, type Bookcase, type Located, type Status } from './library'
 import { decodeCover, fetchCover } from './coverImport'
+import { IsbnScanner } from './IsbnScanner'
 import { Cover, Icon, StatusField, Backdrop, poster } from './ui'
 
 export function Profile({ book: b }: { book: Book }) {
@@ -113,6 +114,7 @@ export function Details({
 }
 export type Suggestion = Pick<Book, 'title' | 'author' | 'isbn'> & { image?: string }
 export function Lookup({ choose }: { choose: (s: Suggestion) => void }) {
+  const [scanning, setScanning] = useState(false)
   const [q, setQ] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
@@ -123,7 +125,7 @@ export function Lookup({ choose }: { choose: (s: Suggestion) => void }) {
   function manual() {
     choose({ title: isISBN ? '' : q.trim(), author: '', isbn: isISBN ? isbn : '' })
   }
-  async function lookup() {
+  async function lookup(isbn: string) {
     controller.current?.abort()
     const abort = new AbortController()
     controller.current = abort
@@ -160,6 +162,21 @@ export function Lookup({ choose }: { choose: (s: Suggestion) => void }) {
       if (!abort.signal.aborted) setBusy(false)
     }
   }
+  if (scanning)
+    return (
+      <IsbnScanner
+        cancel={(message) => {
+          setScanning(false)
+          setError(message ?? '')
+        }}
+        scanned={(code) => {
+          setScanning(false)
+          setQ(code)
+          if (navigator.onLine) void lookup(code)
+          else setError('ISBN scanned. Enter the details manually or look it up when online.')
+        }}
+      />
+    )
   return (
     <div className="addPane">
       <label className="find">
@@ -167,7 +184,7 @@ export function Lookup({ choose }: { choose: (s: Suggestion) => void }) {
         <input
           aria-label="Look up a book"
           placeholder="Book title or ISBN"
-          autoFocus
+          autoFocus={!matchMedia('(pointer: coarse)').matches && !isISBN && !error}
           value={q}
           onChange={(e) => {
             controller.current?.abort()
@@ -177,24 +194,31 @@ export function Lookup({ choose }: { choose: (s: Suggestion) => void }) {
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
-              if (isISBN) void lookup()
+              if (isISBN) void lookup(isbn)
               else manual()
             }
           }}
         />
       </label>
       {isISBN && (
-        <button disabled={busy} className="solid" onClick={lookup}>
+        <button disabled={busy} className="solid" onClick={() => void lookup(isbn)}>
           {busy ? 'Searching…' : 'Look up ISBN on Open Library'}
         </button>
       )}
       {error && <p role="alert">{error}</p>}
       {!isISBN && (
         <p className="lookupHint">
-          Enter an ISBN to look up a book on Open Library, or enter the details manually to work
-          offline.
+          Scan a barcode or enter an ISBN to find book details and a cover on Open Library.
         </p>
       )}
+      <button
+        className={isISBN ? 'secondary' : 'solid'}
+        disabled={busy}
+        onClick={() => setScanning(true)}
+      >
+        <Icon name="Barcode" />
+        Scan barcode
+      </button>
       <button className="secondary" onClick={manual}>
         <Icon name="Pencil" />
         Enter manually

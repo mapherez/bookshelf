@@ -1,3 +1,4 @@
+import { testScanner } from './scan-browser.mjs'
 import { testSync } from './drive-browser.mjs'
 import { testLibrary } from './testLibrary.ts'
 import { chromium } from 'playwright-core'
@@ -373,6 +374,7 @@ try {
   await tap('Look up ISBN on Open Library')
   await phone.locator('dialog button.solid').tap()
   await phone.locator('[title="Test Result — Example"]').waitFor()
+  await testScanner(phone, tap, screenshots ? dir : null)
   await testSync(browser, server.resolvedUrls.local[0], errors, screenshots ? dir : null)
   assert.deepEqual(errors, [])
   console.log('Desktop, mobile, shelf placement, editing, offline reload and empty library passed')
