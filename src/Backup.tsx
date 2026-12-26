@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
-import { authorize, type Drive } from './drive'
+import { authorize, clientId, Drive, type Credentials } from './drive'
 import { empty, inventory, now, parseBackup, type Library } from './library'
 import { Workspace } from './storage'
 import { count, Icon } from './ui'
-const clientId = import.meta.env.VITE_GOOGLE_DRIVE_CLIENT_ID?.trim()
-const message = (e: unknown) => (e instanceof Error ? e.message : 'Operation failed.')
+import { mergeLibrary, restoreLibrary } from './sync/merge'
+import { previousBackup } from './sync/librarySync'
+import type { useLibrary } from './useLibrary'
+import { Install } from './Install'
+
 function download(lib: Library) {
   const blob = new Blob([JSON.stringify(lib)], { type: 'application/json' })
   const link = document.createElement('a')
@@ -16,8 +19,9 @@ function download(lib: Library) {
 type Props = {
   library: Library
   account: string
-  drive?: Drive
-  switchTo: (d?: Drive) => Promise<void>
+  auth?: Credentials
+  sync: ReturnType<typeof useLibrary>['sync']
+  switchTo: (d?: Credentials) => Promise<void>
   replace: (lib: Library) => Promise<void>
   dirty: (busy: boolean) => void
   manageCovers: () => void
@@ -26,56 +30,80 @@ type Props = {
 export function Backup({
   library,
   account,
-  drive,
+  auth,
+  sync,
   switchTo,
   replace,
   dirty,
   manageCovers,
   close,
 }: Props) {
+  const id = clientId()
   const [ready, setReady] = useState(!!window.google)
   const [busy, setBusy] = useState(false),
     [info, setInfo] = useState('')
   const guest = account === 'guest'
+  const { syncMetadata: meta } = library.doc
+  const working = sync.progress.phase === 'syncing'
   useEffect(() => {
-    if (!clientId || window.google) return
+    if (!id || window.google || !sync.reconnect || !sync.online) return
     const script = document.createElement('script')
     script.src = 'https://accounts.google.com/gsi/client'
     script.onload = () => setReady(true)
     script.onerror = () => setInfo('Google sign-in is unavailable. Check your connection.')
     document.head.append(script)
     return () => script.remove()
-  }, [])
-  async function run(task: () => Promise<void>) {
+  }, [id, sync.reconnect, sync.online])
+  async function run(task: () => Promise<unknown>) {
     setBusy(true)
     dirty(true)
     setInfo('')
     try {
       await task()
     } catch (e) {
-      setInfo(message(e))
+      setInfo(e instanceof Error ? e.message : 'Operation failed.')
     } finally {
       dirty(false)
       setBusy(false)
     }
   }
-  async function restore(next: Library, source: string, remote = false) {
+  async function restore(next: Library, source: string, merge = false) {
+    const total = count(inventory(next.doc).length)
+    if (merge && !inventory(next.doc).length) throw Error('The guest library is empty.')
     if (
       !confirm(
-        `Replace this workspace with ${count(inventory(next.doc).length)} from ${source}? Download a copy first to keep the current version.`,
+        merge
+          ? 'Combine ' +
+              total +
+              ' from your guest library with this account? The most recent edit wins for matching items. The guest copy stays on this device.'
+          : 'Replace this library with ' +
+              total +
+              ' from ' +
+              source +
+              '? Export a backup first to keep a copy.' +
+              (guest ? '' : ' This change will sync to your other devices.'),
       )
     )
       return
-    next.doc.syncMetadata = {
-      ...next.doc.syncMetadata,
-      deviceId: library.doc.syncMetadata.deviceId,
-      accountProvider: guest ? null : 'google',
-      accountId: guest ? null : account.slice(7),
-      pendingChanges: remote ? 0 : 1,
-      syncStatus: remote ? 'idle' : 'pending',
-      lastSuccessfulSyncAt: remote ? now() : null,
-    }
-    await replace(next)
+    const data = guest
+      ? next.doc.libraryData
+      : merge
+        ? mergeLibrary(library.doc.libraryData, next.doc.libraryData)
+        : restoreLibrary(library.doc, next.doc.libraryData)
+    await replace({
+      doc: {
+        ...library.doc,
+        libraryData: data,
+        syncMetadata: {
+          ...meta,
+          lastLocalChangeAt: now(),
+          pendingChanges: meta.pendingChanges + 1,
+          syncStatus: 'pending',
+        },
+      },
+      settings: guest ? next.settings : library.settings,
+      images: merge ? { ...next.images, ...library.images } : next.images,
+    })
     close()
   }
   return (
@@ -83,16 +111,18 @@ export function Backup({
       <fieldset disabled={busy}>
         <h3>On this device</h3>
         <p>
-          {guest ? 'Guest library' : account.slice(7)} · {count(inventory(library.doc).length)}
+          {guest
+            ? 'Guest library'
+            : (auth?.email ??
+              meta.email ??
+              (account.startsWith('google:id:') ? 'Google library' : account.slice(7)))}{' '}
+          · {count(inventory(library.doc).length)}
         </p>
-        {library.sample && (
-          <p>This workspace started with sample books. Export your changes before starting over.</p>
-        )}
         <button className="secondary" onClick={manageCovers}>
           <Icon name="HardDrive" />
           Manage covers
         </button>
-        <button className="secondary" onClick={() => download(library)}>
+        <button className="secondary" disabled={working} onClick={() => download(library)}>
           <Icon name="Download" />
           Export backup
         </button>
@@ -101,6 +131,7 @@ export function Backup({
           Import backup
           <input
             type="file"
+            disabled={working}
             accept=".json,application/json"
             onChange={(e) => {
               const file = e.target.files?.[0]
@@ -110,7 +141,7 @@ export function Backup({
             }}
           />
         </label>
-        {library.sample && (
+        {library.sample && guest && (
           <button
             className="secondary"
             onClick={() =>
@@ -121,9 +152,9 @@ export function Backup({
                   )
                 )
                   return
-                const clean = empty()
-                clean.settings = library.settings
-                await replace(clean)
+                const fresh = empty()
+                fresh.settings = library.settings
+                await replace(fresh)
                 close()
               })
             }
@@ -132,79 +163,110 @@ export function Backup({
           </button>
         )}
         <h3>Google Drive</h3>
-        <p>
-          {guest
-            ? 'Connect to a separate library. Your guest books stay on this device.'
-            : 'Backups are manual. Restoring replaces this account’s local library.'}
-        </p>
-        {!drive &&
-          (clientId ? (
+        {guest ? (
+          <p>
+            Sync your books and covers with your private Google Drive app data. Guest books stay on
+            this device unless you choose to merge them after connecting.
+          </p>
+        ) : (
+          <>
+            <div className="syncCard" role="status">
+              <strong>
+                <Icon name="Cloud" />
+                {sync.state}
+              </strong>
+              <p>
+                Last sync ·{' '}
+                {meta.lastSuccessfulSyncAt
+                  ? new Date(meta.lastSuccessfulSyncAt).toLocaleString('en-GB')
+                  : 'Never'}
+              </p>
+              {meta.pendingChanges > 0 && <p>Pending changes · {meta.pendingChanges}</p>}
+              {sync.progress.message && <p>{sync.progress.message}</p>}
+            </div>
+            <label className="syncToggle">
+              Sync automatically
+              <input type="checkbox" checked={sync.auto} onChange={() => void sync.toggle()} />
+            </label>
+          </>
+        )}
+        {sync.reconnect ? (
+          id ? (
             <button
               className="solid"
-              disabled={!ready}
-              onClick={() => run(async () => switchTo(await authorize(clientId)))}
+              disabled={!ready || !sync.online}
+              onClick={() => run(async () => switchTo(await authorize(id)))}
             >
               <Icon name="Cloud" />
               {guest ? 'Connect Google Drive' : 'Reconnect to Google Drive'}
             </button>
           ) : (
             <p>Google Drive is not configured for this installation.</p>
-          ))}
-        {drive && (
+          )
+        ) : (
           <>
             <button
-              className="secondary"
-              onClick={() =>
-                run(async () => {
-                  const copy = structuredClone(library)
-                  Object.assign(copy.doc.syncMetadata, {
-                    pendingChanges: 0,
-                    syncStatus: 'idle',
-                    lastSuccessfulSyncAt: now(),
-                    accountId: drive.email,
-                    accountProvider: 'google',
-                  })
-                  if (
-                    await drive.backup(copy, () =>
-                      confirm('Replace the current Bookshelf backup on Google Drive?'),
-                    )
-                  ) {
-                    await replace(copy)
-                    setInfo('Backup saved to Google Drive.')
-                  }
-                })
-              }
+              className="solid"
+              disabled={working || !sync.online}
+              onClick={() => run(async () => sync.now())}
             >
-              Back up to Drive
+              <Icon name="Cloud" />
+              Sync now
             </button>
             <button
               className="secondary"
+              disabled={working}
               onClick={() =>
-                run(async () => {
-                  const { lib, fallback } = await drive.restore()
-                  await restore(lib, fallback ? 'the previous Drive backup' : 'Google Drive', true)
-                })
+                run(async () => restore(await new Workspace('guest').read(), 'guest', true))
               }
             >
-              Restore from Drive
+              Merge guest library
             </button>
             <button
               className="secondary"
+              disabled={working || !sync.online}
               onClick={() =>
-                run(async () => restore(await new Workspace('guest').read(), 'your guest library'))
+                run(async () => {
+                  const previous = await previousBackup(
+                    new Drive(auth!, AbortSignal.timeout(300000)),
+                  )
+                  await restore(
+                    {
+                      ...library,
+                      doc: { ...library.doc, libraryData: previous.libraryData },
+                      images: previous.images,
+                    },
+                    'the previous Drive backup',
+                  )
+                })
               }
             >
-              Copy guest library here
+              Restore previous Drive backup
             </button>
           </>
         )}
         {!guest && (
-          <button className="secondary" onClick={() => run(() => switchTo())}>
+          <button
+            className="secondary"
+            onClick={() =>
+              run(async () => {
+                if (
+                  meta.pendingChanges &&
+                  !confirm(
+                    'Pending changes will remain in this account on this device. Disconnect anyway?',
+                  )
+                )
+                  return
+                await switchTo()
+              })
+            }
+          >
             Disconnect and return to guest
           </button>
         )}
+        {info && <p role="alert">{info}</p>}
+        <Install />
       </fieldset>
-      <p role="status">{busy ? 'Working…' : info}</p>
     </div>
   )
 }

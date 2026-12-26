@@ -1,1 +1,51 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30" fill="#507ca3"><rect x="1" y="5" width="6" height="22" rx="1.4"/><rect x="9.5" y="2" width="6" height="25" rx="1.4"/><rect x="18" y="6" width="6" height="22" rx="1.4" transform="rotate(-14 18 6)"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="navy" x2=".4" y2="1">
+      <stop stop-color="#395e7e" />
+      <stop offset="1" stop-color="#12283d" />
+    </linearGradient>
+    <linearGradient id="binding">
+      <stop stop-color="#081e36" stop-opacity=".12" />
+      <stop offset=".18" stop-color="#fff" stop-opacity=".15" />
+      <stop offset=".73" stop-color="#fff" stop-opacity="0" />
+      <stop offset="1" stop-color="#031727" stop-opacity=".18" />
+    </linearGradient>
+    <g id="books">
+      <rect x="123" y="146" width="70" height="213" rx="12" fill="#a2cde1" />
+      <path d="M124 180h68m-68 141h68" stroke="#396584" stroke-width="12" />
+      <rect
+        x="123"
+        y="146"
+        width="70"
+        height="213"
+        rx="12"
+        fill="url(#binding)"
+      />
+      <rect x="202" y="100" width="77" height="259" rx="12" fill="#ffefce" />
+      <path d="M240 129v48l14-10v-38z" fill="#de7650" />
+      <path
+        d="M218 313h45m-45 16h45"
+        stroke="#a47a4f"
+        stroke-width="7"
+        stroke-linecap="round"
+      />
+      <rect
+        x="202"
+        y="100"
+        width="77"
+        height="259"
+        rx="12"
+        fill="url(#binding)"
+      />
+      <g transform="translate(282 158) rotate(-16)">
+        <rect width="68" height="212" rx="11" fill="#ec885c" />
+        <path d="M1 34h66M1 177h66" stroke="#ffdfaa" stroke-width="13" />
+        <rect width="68" height="212" rx="11" fill="url(#binding)" />
+      </g>
+      <rect x="87" y="368" width="338" height="26" rx="12" fill="#dda673" />
+      <rect x="87" y="364" width="338" height="17" rx="8" fill="#ffe0a9" />
+    </g>
+  </defs>
+  <rect width="512" height="512" rx="106" fill="url(#navy)" />
+  <use href="#books" transform="translate(-32 -29) scale(1.125)" />
+</svg>

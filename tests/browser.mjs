@@ -1,6 +1,7 @@
+import { testSync } from './drive-browser.mjs'
 import { testLibrary } from './testLibrary.ts'
 import { chromium } from 'playwright-core'
-import { preview } from 'vite'
+import { preview } from 'vite-plus'
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import assert from 'node:assert/strict'
@@ -67,6 +68,26 @@ try {
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready
   })
+  // Incognito profiles cannot install apps. Check a temporary, non-incognito profile.
+  const installProfile = await chromium.launchPersistentContext('', {
+    channel: process.env.CHROME_CHANNEL || 'chrome',
+    headless: true,
+  })
+  try {
+    const installPage = await installProfile.newPage()
+    await installPage.goto(server.resolvedUrls.local[0])
+    await installPage.evaluate(async () => {
+      await navigator.serviceWorker.ready
+    })
+    const cdp = await installProfile.newCDPSession(installPage)
+    const manifest = await cdp.send('Page.getAppManifest')
+    assert.deepEqual(manifest.errors, [])
+    assert.equal(JSON.parse(manifest.data).display, 'standalone')
+    assert.deepEqual((await cdp.send('Page.getInstallabilityErrors')).installabilityErrors, [])
+    console.log('Chrome installability and manifest passed')
+  } finally {
+    await installProfile.close()
+  }
   await context.setOffline(true)
   await page.reload()
   await test('Create your first bookcase')
@@ -352,6 +373,7 @@ try {
   await tap('Look up ISBN on Open Library')
   await phone.locator('dialog button.solid').tap()
   await phone.locator('[title="Test Result — Example"]').waitFor()
+  await testSync(browser, server.resolvedUrls.local[0], errors, screenshots ? dir : null)
   assert.deepEqual(errors, [])
   console.log('Desktop, mobile, shelf placement, editing, offline reload and empty library passed')
 } finally {

@@ -1,0 +1,25 @@
+{
+  "policy": "scripts/ci-policy.mjs",
+  "check": [
+    {
+      "command": "npm",
+      "args": ["run", "version:check"],
+      "cwd": "."
+    },
+    {
+      "command": "npm",
+      "args": ["run", "typecheck"],
+      "cwd": "."
+    },
+    {
+      "command": "npm",
+      "args": ["run", "check:code"],
+      "cwd": "."
+    },
+    {
+      "command": "npm",
+      "args": ["run", "test"],
+      "cwd": "."
+    }
+  ]
+}

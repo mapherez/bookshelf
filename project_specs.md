@@ -1,402 +1,51 @@
-# Bookshelf - Web-First Product and Sync Spec
+# Bookshelf product and sync specification
 
-## Product Goal
+## Product
 
-Bookshelf manages the physical location of books in a personal library. The active web client uses React and TypeScript. The current priority is offline reliability. Multi-device sync and a possible Nox backend integration are future work. The cloud sections below describe the original roadmap. See [README.md](README.md) for the current implementation.
+Bookshelf mirrors a personal collection of physical books. Each book has a place in a bookcase, on a shelf, at an ordered position. The English React client starts empty, works offline and can be installed from the browser. Account creation is optional. Public users need no private backend, server account or personal infrastructure.
 
-The app mirrors real storage:
+The main view displays covers or spines on shelves. Grid and list views scroll continuously. Search, reading status, notes, manual entry and moving books work offline. ISBN lookup through Open Library, importing a cover URL, Google authorization and Drive transfers need a network connection. The app copies imported images into local storage.
 
-```text
-Bookcases
-  -> Shelves
-    -> Books
-```
+## Local data
 
-The active product target is now:
+The UI reads from a local workspace. Writes commit to IndexedDB before scheduling sync. A revision check prevents a stale tab from replacing another tab’s work. If a revision conflicts, reload and repeat the edit. The service worker caches production assets and the latest runtime configuration. It does not cache requests to external services.
 
-- **Web first**
-- **Local/offline first**
-- **Guest mode by default**
-- **Optional Google Drive sync and backup**
-- **Apple/iCloud later**
+The `bookshelf_app` database (version 4) has `documents`, `cover_assets` and `settings` stores. It separates the `guest` workspace from each `google:id:<sub>` workspace. The active account is remembered locally. A local library contains the following data.
 
-The app should remain simple to use and simple to maintain.
+- `doc.libraryData` contains bookcases, shelves and books. Bookcases have a name and a selectable icon. Books have a title, author, optional ISBN, notes, cover reference and reading status.
+- Each entity carries a stable ID, an edit timestamp, an optional deletion timestamp and optional last editor device ID. Rank determines order. Dense display positions are derived for active children.
+- `doc.syncMetadata` includes this workspace’s device identifier, optional account label, pending change count and timestamps. The recipient retains its own device identity.
+- `settings` stores theme, view, cover or spine mode, selected bookcase, navigation state and automatic sync preference. These settings stay local.
+- `images` holds locally available cover data by ID. IndexedDB stores the files separately from the catalogue. The cover manager can remove unused files or explicitly clear references from books.
 
----
+Guest data remains separate after connecting. An explicit **Merge guest library** operation combines entries by ID and retains the guest copy. A matching ISBN alone does not identify a duplicate, since readers may own several copies.
 
-## Core Product Principles
+## Google Drive data
 
-### 1. Local-first runtime
+The browser connects directly to the user’s [Drive application data folder](https://developers.google.com/workspace/drive/api/guides/appdata). `src/drive.ts` adapts Google Identity Services and Drive API v3 to a small file interface. The cloud catalogue excludes the local session, account email, local settings, pending counter and credentials.
 
-The app always runs from **local data**.
+| File                    | Contents                                                                                                         |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `library.json`          | Schema version 1, library data including deletions, and the active cover manifest                                |
+| `library.previous.json` | The preceding valid catalogue before a changed catalogue is published                                            |
+| `cover-<sha256>`        | One image for each distinct content hash. The manifest maps cover IDs to file ID, hash, MIME type and byte count |
 
-This is a hard rule:
+A first connection to an empty account with no local records does not create remote files. New images upload before the catalogue that references them. The transport uses [resumable upload sessions](https://developers.google.com/workspace/drive/api/guides/manage-uploads) for files larger than 5 MiB. On download, the catalogue appears first, followed by verified images in batches, prioritizing the selected bookcase. Files already available locally are reused. The app retains older cloud images so restoring the previous catalogue can still find them. Local cleanup does not reclaim Drive space.
 
-- UI reads local state
-- writes happen locally first
-- cloud storage is only for backup and synchronization
+## Scheduling and failures
 
-Cloud is not the live database used by the app at runtime.
+`src/sync/engine.ts` owns timing, retries and single-flight execution. It accepts a sync operation and status callbacks. `src/sync/librarySync.ts` handles catalogue and cover transfers. `src/sync/merge.ts` holds the Bookshelf conflict rules. `src/useLibrary.ts` connects the pieces to React, IndexedDB and browser lifecycle events.
 
-### 2. Offline-first usage
+- Automatic sync checks on initial connection, opening with valid access, returning online and returning to the foreground if the last successful check was at least five minutes ago.
+- Content edits schedule a sync five seconds after the last edit, with a 30-second limit from the first edit in a batch. Preference changes do not upload the library. There is no idle polling. A closed app resumes on the next authorized opening.
+- **Sync now** works even with automatic sync off. The UI shows pending edits, last successful catalogue sync, offline state and reconnection or error messages.
+- Temporary network failures, rate limits and detected revision changes trigger retries starting at 15 seconds and increasing to five minutes. Expired authorization requires a fresh user gesture. The tab may reuse an unexpired access token through session storage. No refresh token is stored.
+- Switching workspaces cancels the previous scheduler and transfers. Edits during a transfer invalidate stale results. A failed transfer leaves local data available.
 
-Users must be able to:
+## Merge and recovery
 
-- open the app offline
-- browse the library offline
-- create, edit, and delete offline
-- connect and sync later when they choose to
+The latest change wins independently for each book, shelf and bookcase. The comparison uses the entity’s edit time, independent of upload order. A tie favours a deletion, then uses a stable ordering of editor, parent and content. The entire winning record is retained, including its parent and rank. Moving an item preserves the edit times of neighbours. Deleting a bookcase or shelf marks its descendants as deleted as well. Deletion records are retained so older devices can reconcile.
 
-### 3. Guest mode is the default
+This model assumes reasonably accurate device clocks. When the Drive response exposes server time, a discrepancy over five minutes stops sync. Before and after publishing, Bookshelf checks the remote file version. These checks reduce the chance of overwriting concurrent work, but two overlapping writes can still race. The design targets occasional personal use and does not provide collaborative editing or field-by-field conflict resolution.
 
-Guest mode should allow:
-
-- full local usage
-- no account requirement
-- no cloud dependency
-
-Users should be able to build a real library before connecting a cloud account.
-
-### 4. No backend services in the current product direction
-
-The current Web-first direction intentionally avoids:
-
-- Firebase
-- Supabase
-- custom servers
-- backend-hosted databases
-
-The intended system is a simple local app that uploads and retrieves its own backup files from the user's cloud drive.
-
-### 5. Direct cloud-drive sync
-
-The current cloud direction is:
-
-- **Google Drive first** on Web
-- **Apple/iCloud later**
-
-Cloud is used to:
-
-- back up user data
-- restore user data on another device or browser
-- replicate app state for the connected user
-
-Cloud does **not** replace local persistence.
-
----
-
-## Current Implementation State
-
-- Bookcases with selectable icons, ordered shelves and precise book positions
-- Shelf view with covers or spines, continuous grid and list views, search and reading status
-- IndexedDB storage for local workspaces, settings and cover files
-- Offline production build with manual JSON export and import
-- Optional manual Google Drive backup and restore, pending live account validation
-
----
-
-## Local Data Model
-
-### Library document
-
-The persisted library unit is a `LibraryDocument`.
-
-```json
-{
-  "schemaVersion": 1,
-  "libraryData": {
-    "bookcases": []
-  },
-  "syncMetadata": {}
-}
-```
-
-### `libraryData`
-
-Contains the actual library content:
-
-- `Bookcase`
-- `LibraryShelf`
-- `Book`
-
-### Entity metadata
-
-Each entity includes sync-relevant metadata:
-
-- `updatedAt`
-- `lastModifiedBy`
-- `deletedAt`
-
-This supports:
-
-- soft delete
-- merge by entity
-- conflict detection
-- future sync decisions when comparing local and cloud state
-
-### `syncMetadata`
-
-Current sync metadata includes:
-
-- `deviceId`
-- `lastLocalChangeAt`
-- `lastSuccessfulSyncAt`
-- `lastKnownRemoteRevision`
-- `syncStatus`
-- `pendingChanges`
-- `autoSyncEnabled`
-- `accountProvider`
-- `accountId`
-- `conflictDetectedAt`
-
-### Settings document
-
-The app already persists a second unit for app preferences, stored separately from the library document.
-
-Examples of settings that belong there:
-
-- visual preferences
-- sync preferences
-- future UI preferences
-
-This should later map to a dedicated `settings.json` backup file in cloud storage.
-
----
-
-## Local Storage Strategy
-
-### Web
-
-Web remains the active platform and must use robust local persistence.
-
-Current approach:
-
-- **IndexedDB**
-
-Near-term evolution for Web:
-
-- keep IndexedDB
-- separate **guest local data** from **connected-user local data**
-
-### Guest vs connected-user namespaces
-
-The Web app should maintain at least two local modes:
-
-- `guest`
-- `google:<account-id>`
-
-This is required so that:
-
-- guest data remains available after logout
-- connected-user data is hidden while disconnected
-- reconnecting the same Google account restores that user's local workspace
-
----
-
-## Cloud Backup Model
-
-### Current direction
-
-Cloud sync for the Web-first version should use the user's own Google Drive.
-
-The app should connect directly to Drive and store its own backup files there.
-
-### Intended remote file layout
-
-Initial target files:
-
-- `bookshelf-backup.json`
-- `settings.json`
-
-Deferred safety and asset files:
-
-- `bookshelf-backup-prev.json`
-- `covers/`
-
-### File responsibilities
-
-#### `bookshelf-backup.json`
-
-Primary backup of the library document.
-
-#### `settings.json`
-
-Backup of app settings, independent from the main library backup.
-
-#### `bookshelf-backup-prev.json`
-
-Deferred feature.
-
-This will later store the previous known-good backup so that the app has a recovery path if the newest backup is corrupted or partially written.
-
-#### `covers/`
-
-Deferred feature.
-
-This will later store cover-image assets separately from the main JSON documents.
-
----
-
-## User Flows
-
-### Guest starts using the app
-
-1. User opens the app with no Google connection.
-2. User works entirely with local guest data.
-3. No cloud interaction is required.
-
-### Guest connects Google and no cloud backup exists
-
-1. User connects a Google account.
-2. App checks for `bookshelf-backup.json`.
-3. If none exists and guest data exists, app asks whether to upload the current guest data.
-4. If accepted, that data becomes the first cloud-backed state for the connected user.
-
-### Guest connects Google and cloud backup exists
-
-1. User connects a Google account.
-2. App checks for `bookshelf-backup.json`.
-3. If it exists, the app offers to load cloud data into the connected user workspace.
-4. Guest data stays preserved locally and separate.
-
-### User disconnects Google
-
-1. App disconnects the Google session.
-2. Connected-user data stops being shown.
-3. App returns to guest mode.
-4. Guest local data becomes visible again if it exists.
-
----
-
-## Sync Model for Web V1
-
-### Primary goal
-
-The first production-ready Web sync goal is **simple backup and restore with explicit sync**, not fully automatic distributed merging.
-
-### V1 behaviour
-
-The first Web release should prioritize:
-
-- upload local library data to Drive
-- download cloud library data from Drive
-- restore local state from cloud when user chooses
-- keep guest and connected-user local data separate
-
-### Explicit simplification for V1
-
-V1 should avoid complex merge behaviour between guest data and cloud data.
-
-When ambiguity exists, the UI should prefer explicit user choices such as:
-
-- upload current local data to Drive
-- load cloud data locally
-- replace local with cloud
-- replace cloud with local
-
-### Existing sync engine
-
-The current sync engine and fake remote store remain useful as internal architecture scaffolding, but they are not the final production transport.
-
-The fake remote layer should eventually be replaced by a direct Google Drive-backed implementation.
-
----
-
-## Cover Images
-
-Local files, direct image URLs and ISBN lookup results use the same local cover store. Imported files are available offline after saving. Each book can reference a cover by asset ID. The cover manager distinguishes files in use from files with no active references. Removing a local cover resets affected books to generated artwork.
-
----
-
-## Authentication / Connection Model
-
-### Current state
-
-No real Google connection exists yet.
-
-### Planned behaviour
-
-The Web-first implementation should treat this as a **cloud connection flow**, not a backend account system.
-
-That means:
-
-- guest mode works without sign-in
-- connecting Google enables Drive backup and sync
-- disconnecting Google returns to guest mode
-- there is no app-owned backend account model in this phase
-
----
-
-## Auto-sync
-
-### Current state
-
-Not implemented yet.
-
-### Planned behaviour
-
-Auto-sync may be added later, but it is not required for the first Google Drive milestone.
-
-The first production goal should focus on:
-
-- manual sync
-- explicit backup and restore actions
-- correctness of guest vs connected-user flows
-
----
-
-## Recommended Implementation Phases
-
-### Phase 1
-
-- document the now-implemented local app settings model and store accurately in code and docs
-- keep the remote Google Drive file layout and user flows clearly documented
-
-### Phase 2
-
-- split Web local storage into guest and connected-user namespaces
-- make the app switch cleanly between those modes
-- keep guest data preserved across connect and disconnect transitions
-
-### Phase 3
-
-- add Google account connection on Web
-- expose connected and disconnected state in the app shell
-- surface the active account identity for namespace selection
-
-### Phase 4
-
-- replace the fake remote layer with direct Google Drive backup and sync
-- implement direct Google Drive backup and restore for `bookshelf-backup.json`
-- implement direct Google Drive backup and restore for `settings.json`
-- keep V1 sync explicit and manual rather than automatic
-
-### Phase 5
-
-- implement the connect and disconnect backup decision flows in the UI
-- add `bookshelf-backup-prev.json`
-- add safer backup replacement flow
-- add validation and recovery handling
-
-### Phase 6
-
-- add cloud backup for cover assets
-- refine sync UX
-- expand tests for namespace switching, sync correctness, and recovery handling
-- evaluate Apple/iCloud later
-
----
-
-## Non-goals for the current phase
-
-These are intentionally out of scope for now:
-
-- Firebase
-- Supabase
-- custom backend services
-- backend-hosted user accounts
-- Apple/iCloud implementation in the current milestone
-- background sync as a launch requirement
-- desktop product support
-
-The current focus is a reliable offline web app.
+The client stops on ambiguous catalogue files or unsupported data. A local JSON export includes images already downloaded, settings and deletion records. An explicit restore in a connected account marks replaced records as deleted and stamps restored items as new changes. Independent cloud records that the device has never seen can still merge later. Back up first and finish sync before replacing a library. See [Development and deployment](DEVELOPMENT.md) for credentials, hosting and the test procedure.

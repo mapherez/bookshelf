@@ -3,6 +3,7 @@ import { active, statuses, type Book, type Bookcase, type Located, type Status }
 import { Brand, Caption, Cover, Icon, statusIcons, Tool, type SymbolName } from './ui'
 export type Scope = 'room' | 'All books' | Status
 type Props = {
+  syncState?: string
   menu: Ref<HTMLElement>
   rooms: Bookcase[]
   selected?: string
@@ -18,6 +19,7 @@ type Props = {
 }
 export function Sidebar({
   menu,
+  syncState,
   rooms,
   selected,
   books,
@@ -117,6 +119,17 @@ export function Sidebar({
             <Icon name="ChevronRight" />
           </button>
         </div>
+      )}
+      {syncState && (
+        <button
+          className="navitem cloudLink"
+          title={syncState}
+          onClick={() => panel('backup')}
+          aria-label={syncState}
+        >
+          <Icon name="Cloud" />
+          <span className="navname truncate">{syncState}</span>
+        </button>
       )}
       <button
         className="navitem backupLink"

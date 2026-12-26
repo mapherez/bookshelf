@@ -20,7 +20,7 @@ function open(): Promise<IDBDatabase> {
         keys.onsuccess = () => {
           const cursor = keys.result
           if (!cursor) return
-          if (!isCurrent(String(cursor.key))) store.delete(cursor.key)
+          if (typeof cursor.key !== 'string' || !isCurrent(cursor.key)) store.delete(cursor.key)
           cursor.continue()
         }
       }
@@ -110,7 +110,7 @@ export class Workspace {
           }
         : empty()
       lib.images = Object.fromEntries(
-        keys.map((key, i) => [String(key).slice(prefix.length), images[i]]),
+        keys.map((key, i) => [(key as string).slice(prefix.length), images[i]]),
       )
       this.revision = current?.revision
       this.saved = { ...lib.images }

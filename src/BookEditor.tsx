@@ -230,7 +230,7 @@ export function BookEditor({ item, initial, rooms, room, target, moving, cancel,
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
   const [r, setRoom] = useState(item?.room.id ?? room.id)
-  const selected = rooms.find((x) => x.id === r)!,
+  const selected = rooms.find((x) => x.id === r) ?? rooms[0],
     shelves = active(selected.shelves)
   const [s, setShelf] = useState(item?.shelf.id ?? target ?? shelves[0].id)
   const shelf = shelves.find((x) => x.id === s) ?? shelves[0]
@@ -414,7 +414,7 @@ export function BookEditor({ item, initial, rooms, room, target, moving, cancel,
         <label className="field">
           Bookcase
           <select
-            value={r}
+            value={selected.id}
             onChange={(e) => {
               setRoom(e.target.value)
               setShelf('')

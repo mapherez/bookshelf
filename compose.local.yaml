@@ -1,0 +1,6 @@
+services:
+  app:
+    image: bookshelf-app:${APP_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile

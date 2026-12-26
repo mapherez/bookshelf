@@ -7,13 +7,27 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
+    "dev": "vp dev",
+    "build": "tsc --noEmit && vp build",
+    "preview": "vp preview",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.ts",
     "test:browser": "node tests/browser.mjs",
-    "postbuild": "node scripts/offline.mjs"
+    "postbuild": "node scripts/offline.mjs",
+    "version:check": "node scripts/version.mjs",
+    "prepare": "node --input-type=module -e \"import { existsSync } from 'node:fs'; if (existsSync('scripts/install-hooks.mjs')) await import('./scripts/install-hooks.mjs');\"",
+    "hooks:install": "node scripts/install-hooks.mjs",
+    "check": "node scripts/git-hooks.mjs check",
+    "precommit": "node scripts/git-hooks.mjs commit",
+    "prepush": "node scripts/format-files.mjs --check --revision HEAD && npm run check",
+    "check:code": "vp check",
+    "format": "node scripts/format-files.mjs",
+    "format:check": "node scripts/format-files.mjs --check",
+    "release": "node scripts/release.mjs",
+    "test:ci-policy": "node --test scripts/ci-policy.test.mjs",
+    "test:format": "node --test scripts/format-files.test.mjs",
+    "test:release": "node --test scripts/release.test.mjs",
+    "test:docker": "node scripts/test-docker.mjs"
   },
   "dependencies": {
     "lucide-react": "1.67.0",
@@ -29,6 +43,13 @@
     "playwright-core": "1.65.2",
     "prettier": "3.10.1",
     "typescript": "6.0.3",
-    "vite": "8.3.8"
+    "vite": "npm:@voidzero-dev/vite-plus-core@1.6.0",
+    "vite-plus": "1.6.0",
+    "prettier-plugin-nginx": "2.0.0",
+    "prettier-plugin-sh": "0.20.2",
+    "@prettier/plugin-xml": "3.4.2"
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@1.6.0"
   }
 }

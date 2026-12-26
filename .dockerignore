@@ -1,0 +1,15 @@
+.git
+.github
+.githooks
+.vscode
+AUDIT
+**/AUDIT
+node_modules
+**/node_modules
+dist
+coverage
+.env
+.env.*
+*.log
+.DS_Store
+*.tsbuildinfo

@@ -1,13 +1,18 @@
-import { inventory, now, parseBackup, parseSettings, type Library } from './library.ts'
-import { imageData } from './storage.ts'
-type FileRef = { id: string; name: string; version: string }
+import { ReconnectError, RetryableError, type CloudFiles, type RemoteFile } from './sync/engine.ts'
+
+const scope = 'https://www.googleapis.com/auth/drive.appdata'
+const files = 'https://www.googleapis.com/drive/v3/files'
+const uploads = 'https://www.googleapis.com/upload/drive/v3/files'
+const key = 'bookshelf.drive.session'
+type Token = { access_token?: string; expires_in?: number; scope?: string }
 type GoogleIdentity = {
   accounts: {
     oauth2: {
       initTokenClient: (config: {
         client_id: string
         scope: string
-        callback: (r: { access_token?: string }) => void
+        include_granted_scopes: boolean
+        callback: (response: Token) => void
         error_callback: () => void
       }) => { requestAccessToken: (opts: { prompt: string }) => void }
     }
@@ -16,158 +21,201 @@ type GoogleIdentity = {
 declare global {
   interface Window {
     google?: GoogleIdentity
+    bookshelfClientId?: string
   }
 }
-const base = 'https://www.googleapis.com/drive/v3'
-const upload = 'https://www.googleapis.com/upload/drive/v3/files'
-const main = 'bookshelf-backup.json',
-  previous = 'bookshelf-backup-prev.json'
-
-export function authorize(clientId: string): Promise<Drive> {
+export type Credentials = {
+  clientId: string
+  account: string
+  email: string
+  token: string
+  expires: number
+}
+export function clientId() {
+  return window.bookshelfClientId?.trim() || import.meta.env.VITE_GOOGLE_DRIVE_CLIENT_ID?.trim()
+}
+export function rememberDrive(auth?: Credentials) {
+  try {
+    sessionStorage.removeItem(key)
+    if (auth) sessionStorage.setItem(key, JSON.stringify(auth))
+  } catch {
+    /* Storage can be disabled. In-memory access still works. */
+  }
+}
+export function resumeDrive(account: string): Credentials | undefined {
+  try {
+    const auth = JSON.parse(sessionStorage.getItem(key) ?? 'null') as Credentials | null
+    if (
+      account.startsWith('google:id:') &&
+      auth?.account === account &&
+      auth.clientId === clientId() &&
+      auth.expires > Date.now()
+    )
+      return auth
+  } catch {
+    /* Require a new user gesture for authorization. */
+  }
+  rememberDrive()
+}
+export function authorize(id: string): Promise<Credentials> {
   return new Promise((resolve, reject) => {
-    const fail = () => reject(new Error('Google connection cancelled or unavailable.'))
-    if (!window.google) return fail()
+    const cancel = () => reject(new Error('Google connection cancelled or unavailable.'))
+    if (!window.google) return cancel()
     window.google.accounts.oauth2
       .initTokenClient({
-        client_id: clientId,
-        scope: 'https://www.googleapis.com/auth/drive.file',
-        error_callback: fail,
-        callback: (response) => {
-          if (!response.access_token) return fail()
-          const drive = new Drive(response.access_token)
-          drive.identify().then(() => resolve(drive), reject)
+        client_id: id,
+        scope: 'openid email ' + scope,
+        include_granted_scopes: false,
+        error_callback: cancel,
+        callback(response) {
+          const { access_token: token, expires_in: ttl } = response
+          if (!token || !ttl || !response.scope?.split(' ').includes(scope)) {
+            reject(Error('Allow access to Bookshelf app data in Google Drive to continue.'))
+            return
+          }
+          void fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+            headers: { Authorization: 'Bearer ' + token },
+            signal: AbortSignal.timeout(20000),
+            cache: 'no-store',
+          })
+            .then(async (r) => {
+              if (!r.ok) throw Error('Could not verify the Google account.')
+              const { sub, email } = await r.json()
+              if (typeof sub !== 'string' || !sub || typeof email !== 'string' || !email)
+                throw Error('Could not identify your Google account.')
+              resolve({
+                clientId: id,
+                account: 'google:id:' + sub,
+                email,
+                token,
+                expires: Date.now() + (ttl - 60) * 1000,
+              })
+            })
+            .catch(reject)
         },
       })
       .requestAccessToken({ prompt: 'select_account' })
   })
 }
-export class Drive {
-  email = ''
-  private token: string
-  constructor(token: string) {
-    this.token = token
+
+export class Drive implements CloudFiles {
+  private auth: Credentials
+  private signal: AbortSignal
+  constructor(auth: Credentials, signal: AbortSignal) {
+    this.auth = auth
+    this.signal = signal
   }
-  private async request(url: string, init?: RequestInit) {
-    const res = await fetch(url, {
+  private async request(url: string, init: RequestInit = {}) {
+    if (this.auth.expires <= Date.now()) throw new ReconnectError()
+    const headers = new Headers(init.headers)
+    headers.set('Authorization', 'Bearer ' + this.auth.token)
+    const result = await fetch(url, {
       ...init,
-      signal: AbortSignal.timeout(60000),
-      headers: { ...init?.headers, Authorization: 'Bearer ' + this.token },
+      headers,
+      cache: 'no-store',
+      signal: AbortSignal.any([this.signal, AbortSignal.timeout(60000)]),
     })
-    if (!res.ok)
-      throw new Error(
-        res.status === 401
-          ? 'Google session expired. Reconnect to continue.'
-          : 'Drive request failed (' + res.status + '). Try again.',
+    if (result.status === 401) throw new ReconnectError()
+    if (!result.ok) {
+      const reason = (await result.json().catch(() => null))?.error?.errors?.[0]?.reason
+      if (
+        result.status === 429 ||
+        result.status >= 500 ||
+        [408, 409, 412].includes(result.status) ||
+        ['userRateLimitExceeded', 'rateLimitExceeded'].includes(reason)
       )
-    return res
+        throw new RetryableError('Google Drive is busy. Retrying shortly.')
+      throw Error(
+        reason === 'storageQuotaExceeded'
+          ? 'Google Drive is full. Free up space and sync again.'
+          : 'Google Drive request failed (' + result.status + '). Try syncing again.',
+      )
+    }
+    return result
   }
-  async identify() {
-    const profile = await (await this.request(base + '/about?fields=user(emailAddress)')).json()
-    const email = profile.user?.emailAddress?.trim().toLowerCase()
-    if (!email) throw new Error('Google did not return an account.')
-    this.email = email
-  }
-  private async find(name: string) {
-    const escaped = name.replaceAll('\\', '\\\\').replaceAll("'", "\\'")
+  async find(name: string): Promise<RemoteFile | undefined> {
     const query = new URLSearchParams({
-      q: `name='${escaped}' and trashed=false`,
-      fields: 'files(id,name,version)',
-      pageSize: '2',
+      q:
+        "'appDataFolder' in parents and name = '" +
+        name.replaceAll('\\', '\\\\').replaceAll("'", "\\'") +
+        "' and trashed = false",
+      spaces: 'appDataFolder',
+      fields: 'nextPageToken,incompleteSearch,files(id,version)',
+      pageSize: '100',
     })
-    const result = await (await this.request(base + '/files?' + query)).json()
-    const files: FileRef[] = result.files
-    if (files.length > 1)
-      throw new Error(
-        'More than one Drive file named ' + name + '. Resolve the duplicate before syncing.',
+    const found: RemoteFile[] = []
+    for (;;) {
+      const response = await this.request(files + '?' + query)
+      const date = response.headers.get('date')
+      if (date && Math.abs(Date.parse(date) - Date.now()) > 300000)
+        throw Error('Check your device clock before syncing.')
+      const data = await response.json()
+      if (data.incompleteSearch || !Array.isArray(data.files))
+        throw new RetryableError('Incomplete Drive listing. Retrying.')
+      found.push(...data.files)
+      if (!data.nextPageToken) break
+      query.set('pageToken', data.nextPageToken)
+    }
+    if (found.length > 1 && !name.startsWith('cover-'))
+      throw Error(
+        'Multiple copies of ' +
+          name +
+          ' found in Drive. Sync paused to protect your library. Export your local backup.',
       )
-    return files[0] as FileRef | undefined
+    return found[0]
   }
-  private async download(file: FileRef) {
-    return this.request(base + '/files/' + encodeURIComponent(file.id) + '?alt=media')
+  async read(id: string) {
+    return (await this.request(files + '/' + encodeURIComponent(id) + '?alt=media')).blob()
   }
-  private async put(name: string, data: Blob, ref?: FileRef) {
-    if (ref) {
-      await this.request(upload + '/' + encodeURIComponent(ref.id) + '?uploadType=media', {
-        method: 'PATCH',
-        body: data,
+  async put(name: string, blob: Blob, existing?: RemoteFile): Promise<RemoteFile> {
+    const path = uploads + (existing ? '/' + encodeURIComponent(existing.id) : '')
+    const metadata = existing ? {} : { name, parents: ['appDataFolder'], mimeType: blob.type }
+    const method = existing ? 'PATCH' : 'POST'
+    let result: Response
+    if (blob.size > 5 * 1024 * 1024) {
+      const init = await this.request(path + '?uploadType=resumable&fields=id,version', {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Upload-Content-Type': blob.type,
+          'X-Upload-Content-Length': String(blob.size),
+        },
+        body: JSON.stringify(metadata),
       })
-      return
+      const location = init.headers.get('location')
+      if (!location || new URL(location).origin !== new URL(uploads).origin)
+        throw Error('Invalid Drive upload location.')
+      result = await this.request(location, { method: 'PUT', body: blob })
+    } else if (existing) {
+      result = await this.request(path + '?uploadType=media&fields=id,version', {
+        method,
+        body: blob,
+      })
+    } else {
+      const boundary = 'bookshelf_' + crypto.randomUUID()
+      const body = new Blob(
+        [
+          '--' +
+            boundary +
+            '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
+            JSON.stringify(metadata) +
+            '\r\n--' +
+            boundary +
+            '\r\nContent-Type: ' +
+            blob.type +
+            '\r\n\r\n',
+          blob,
+          '\r\n--' + boundary + '--\r\n',
+        ],
+        { type: 'multipart/related; boundary=' + boundary },
+      )
+      result = await this.request(path + '?uploadType=multipart&fields=id,version', {
+        method,
+        body,
+      })
     }
-    const boundary = 'bookshelf_' + crypto.randomUUID()
-    const body = new Blob([
-      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, mimeType: data.type })}\r\n--${boundary}\r\nContent-Type: ${data.type}\r\n\r\n`,
-      data,
-      `\r\n--${boundary}--`,
-    ])
-    await this.request(upload + '?uploadType=multipart', {
-      method: 'POST',
-      headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
-      body,
-    })
-  }
-  async restore() {
-    const file = await this.find(main)
-    let lib: Library | undefined
-    if (file) {
-      const raw = await (await this.download(file)).text()
-      try {
-        lib = parseBackup(JSON.parse(raw))
-      } catch {
-        /* Try the last good version. */
-      }
-    }
-    const fallback = !lib
-    if (!lib) {
-      const older = await this.find(previous)
-      if (!older) throw new Error('No valid Bookshelf backup found on Drive.')
-      lib = parseBackup(await (await this.download(older)).json())
-    }
-    const settings = await this.find('settings.json')
-    if (settings) lib.settings = parseSettings(await (await this.download(settings)).json())
-    for (const { book } of inventory(lib.doc)) {
-      const id = book.coverAssetId
-      if (!id || Object.hasOwn(lib.images, id)) continue
-      const ref = await this.find('cover-meta-' + id + '.json')
-      if (!ref) continue
-      const meta = await (await this.download(ref)).json()
-      const bytes = await this.find('cover-bytes-' + id + '.' + meta.fileExtension)
-      if (bytes) lib.images[id] = await imageData(await (await this.download(bytes)).blob())
-    }
-    return { lib, fallback }
-  }
-  async backup(lib: Library, confirmReplace: () => boolean) {
-    const current = await this.find(main)
-    if (current && !confirmReplace()) return false
-    const json = (data: unknown) => new Blob([JSON.stringify(data)], { type: 'application/json' })
-    if (current) {
-      const raw = await (await this.download(current)).json()
-      parseBackup(raw)
-      await this.put(previous, json(raw), await this.find(previous))
-    }
-    for (const [id, url] of Object.entries(lib.images)) {
-      const bytes = await (await fetch(url)).blob()
-      const fileExtension = bytes.type.split('/')[1]
-      const name = 'cover-bytes-' + id + '.' + fileExtension,
-        meta = 'cover-meta-' + id + '.json'
-      if (!(await this.find(name))) await this.put(name, bytes)
-      if (!(await this.find(meta)))
-        await this.put(
-          meta,
-          json({
-            id,
-            fileExtension,
-            mimeType: bytes.type,
-            byteLength: bytes.size,
-            createdAt: now(),
-            updatedAt: now(),
-          }),
-        )
-    }
-    const latest = await this.find(main)
-    if (latest?.id !== current?.id || latest?.version !== current?.version)
-      throw new Error('The Drive backup changed. Review it before uploading again.')
-    await this.put('settings.json', json(lib.settings), await this.find('settings.json'))
-    await this.put(main, json(lib.doc), current)
-    return true
+    const ref = await result.json()
+    if (!ref.id || !ref.version) throw new RetryableError('Could not confirm upload. Retrying.')
+    return ref
   }
 }

@@ -560,3 +560,54 @@ body:has(dialog[open], .showNav) {
     padding: 14px;
   }
 }
+.app {
+  & .cloudLink {
+    margin: 0 12px 4px;
+    color: var(--blue);
+    font-size: 13px;
+    width: auto;
+  }
+  & .links + .cloudLink {
+    margin-top: auto;
+  }
+  & .syncCard {
+    padding: 14px;
+    border-radius: 12px;
+    background: var(--area);
+    line-height: 1.65;
+  }
+  & .syncCard strong,
+  & .syncToggle,
+  & .installApp {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  & .syncCard strong {
+    color: var(--blue);
+  }
+  & .syncToggle {
+    min-height: 36px;
+    justify-content: space-between;
+  }
+  & .syncToggle input {
+    width: 20px;
+    height: 20px;
+    accent-color: var(--blue);
+  }
+  & .installApp {
+    border-top: 1px solid var(--line);
+    padding-top: 18px;
+    margin-top: 8px;
+    gap: 14px;
+  }
+  & .installApp img {
+    border-radius: 11px;
+  }
+  & .installApp p {
+    margin-top: 5px;
+  }
+  & .installApp .manual {
+    gap: 6px;
+  }
+}

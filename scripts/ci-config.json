@@ -1,0 +1,17 @@
+{
+  "workflow": "ci.yml",
+  "marker": "Bookshelf-Release:",
+  "branch": "main",
+  "files": [
+    {
+      "path": "package.json",
+      "fields": [["version"]]
+    },
+    {
+      "path": "package-lock.json",
+      "fields": [["version"], ["packages", "", "version"]]
+    }
+  ],
+  "ciBranch": "main",
+  "requiredJobs": ["CI approved", "Formatting", "CI reuse policy tests", "Checks"]
+}

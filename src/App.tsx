@@ -6,6 +6,7 @@ import {
   type BookcaseIcon,
   inventory,
   matches,
+  markDeleted,
   newRoom,
   now,
   placeBook,
@@ -60,7 +61,8 @@ export default function App() {
 
 type Data = ReturnType<typeof useLibrary>
 function LibraryApp({
-  session: { library, store, drive },
+  session: { library, store, auth, connectedNow },
+  sync,
   change,
   replace,
   switchTo,
@@ -76,7 +78,7 @@ function LibraryApp({
   const [scope, setScope] = useState<Scope>('room'),
     [query, setQuery] = useState(''),
     [search, setSearch] = useState(false)
-  const [panel, setPanel] = useState<Panel | undefined>(drive ? 'backup' : undefined),
+  const [panel, setPanel] = useState<Panel | undefined>(connectedNow ? 'backup' : undefined),
     [selected, setSelected] = useState(''),
     [target, setTarget] = useState('')
   const [busy, setBusy] = useState(false),
@@ -210,6 +212,8 @@ function LibraryApp({
     const roomId = rooms.find((r) => active(r.shelves).some((s) => s.id === dest))?.id
     if (!roomId) return
     const ok = await change((next) => {
+      if (panel !== 'create' && !inventory(next.doc).some((item) => item.book.id === b.id))
+        throw Error('This book has been removed on another device.')
       const updated = { ...b }
       if (image) {
         updated.coverAssetId = uid()
@@ -243,22 +247,28 @@ function LibraryApp({
     void change((next) => {
       const loc = inventory(next.doc).find((x) => x.book.id === b.id)!
       loc.book.status = s
-      for (const x of [loc.room, loc.shelf, loc.book]) stamp(x, next.doc)
+      stamp(loc.book, next.doc)
     })
     if (s === 'Reading') pick(b.id)
   }
   function mutateRoom(fn: (next: Library, r: typeof room) => void) {
     return change((next) => {
-      const r = next.doc.libraryData.bookcases.find((x) => x.id === room.id)!
+      const r = active(next.doc.libraryData.bookcases).find((x) => x.id === room.id)
+      if (!r) throw Error('This bookcase has been removed on another device.')
       fn(next, r)
-      stamp(r, next.doc)
     })
   }
   async function addShelf(startBook = false) {
     const id = uid()
     if (
       await mutateRoom((_, r) =>
-        r.shelves.push({ id, updatedAt: now(), position: rows.length, books: [] }),
+        r.shelves.push({
+          id,
+          updatedAt: now(),
+          position: rows.length,
+          rank: (rows.at(-1)?.rank ?? -1) + 1,
+          books: [],
+        }),
       )
     ) {
       setPanel(startBook ? 'add' : undefined)
@@ -283,14 +293,9 @@ function LibraryApp({
         kind === 'book' ? loc!.room : next.doc.libraryData.bookcases.find((x) => x.id === room.id)!
       const shelf = kind === 'book' ? loc!.shelf : r.shelves.find((x) => x.id === target)
       const entry = kind === 'room' ? r : kind === 'shelf' ? shelf! : loc!.book
-      entry.deletedAt = now()
-      stamp(entry, next.doc)
-      stamp(r, next.doc)
-      if (kind === 'book') {
-        stamp(shelf!, next.doc)
-        reindex(shelf!.books, next.doc)
-      }
-      if (kind === 'shelf') reindex(r.shelves, next.doc)
+      markDeleted(entry, next.doc)
+      if (kind === 'book') reindex(shelf!.books)
+      if (kind === 'shelf') reindex(r.shelves)
     })
     if (ok) close()
   }
@@ -307,7 +312,13 @@ function LibraryApp({
         go('room')
         close()
       }
-    } else if (await mutateRoom((_, r) => Object.assign(r, { name, icon }))) close()
+    } else if (
+      await mutateRoom((next, r) => {
+        Object.assign(r, { name, icon })
+        stamp(r, next.doc)
+      })
+    )
+      close()
   }
   const addButton = (
     <button className="solid" onClick={() => add()}>
@@ -316,6 +327,19 @@ function LibraryApp({
     </button>
   )
   function drawer() {
+    if (
+      (panel === 'room' && room?.id !== target) ||
+      (panel === 'shelf' && shelfIndex === -1) ||
+      ((panel === 'book' || panel === 'edit' || panel === 'move') && !current) ||
+      ((panel === 'create' || panel === 'add') && !rooms.some((r) => active(r.shelves).length))
+    )
+      return (
+        <Drawer title={titles[panel]} close={close} key="unavailable">
+          <p role="status">
+            This item is no longer available. Close this panel to see the updated library.
+          </p>
+        </Drawer>
+      )
     let body: ReactNode
     const back =
       panel === 'covers'
@@ -379,7 +403,6 @@ function LibraryApp({
         )
         break
       case 'shelf':
-        if (shelfIndex === -1) return null
         body = (
           <div className="manage">
             <h3>
@@ -422,7 +445,8 @@ function LibraryApp({
           <Backup
             manageCovers={() => setPanel('covers')}
             account={store.account}
-            drive={drive}
+            auth={auth}
+            sync={sync}
             switchTo={switchTo}
             library={library}
             replace={async (l) => {
@@ -453,6 +477,7 @@ function LibraryApp({
           <div className={'shell' + (folded ? ' fold' : '') + (nav ? ' showNav' : '')}>
             <Sidebar
               menu={menu}
+              syncState={store.account === 'guest' ? undefined : sync.state}
               rooms={rooms}
               selected={room?.id}
               books={books}
@@ -528,7 +553,10 @@ function LibraryApp({
                         <Tool
                           icon="MoreHorizontal"
                           label="Manage bookcase"
-                          onClick={() => setPanel('room')}
+                          onClick={() => {
+                            setTarget(room.id)
+                            setPanel('room')
+                          }}
                         />
                       )}
                     </h1>

@@ -100,8 +100,9 @@ export function Rack({
     const scroll = () => {
       measure()
       const left = el.getBoundingClientRect().left
-      anchor.current = slots.find((slot) => slot.getBoundingClientRect().left >= left - 2)?.dataset
-        .id
+      anchor.current = slots.find(
+        (slot) => slot.getBoundingClientRect().left >= left - 2,
+      )?.dataset.id
     }
     const observer = new ResizeObserver(measure)
     observer.observe(el)

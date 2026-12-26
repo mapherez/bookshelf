@@ -16,7 +16,6 @@ import {
 } from '../src/library.ts'
 import { Workspace, activeAccount, rememberAccount } from '../src/storage.ts'
 import { fetchCover } from '../src/coverImport.ts'
-import { Drive } from '../src/drive.ts'
 
 function fixture() {
   return {
@@ -54,7 +53,7 @@ function fixture() {
     },
   }
 }
-test('books retain notes, covers, names and deleted items but hide tombstones', () => {
+void test('books retain notes, covers, names and deleted items but hide tombstones', () => {
   const doc = parseDocument(fixture()),
     visible = inventory(doc)
   assert.equal(visible.length, 1)
@@ -67,7 +66,7 @@ test('books retain notes, covers, names and deleted items but hide tombstones', 
   assert.ok(matches(visible[0].book, 'arvore'))
   assert.ok(matches(visible[0].book, '9780441172719'))
 })
-test('order survives shelf and book moves, including across rooms', () => {
+void test('order survives shelf and book moves, including across rooms', () => {
   const { doc } = testLibrary()
   const [room, other] = doc.libraryData.bookcases
   const [row] = room.shelves
@@ -86,7 +85,7 @@ test('order survives shelf and book moves, including across rooms', () => {
   for (const r of doc.libraryData.bookcases)
     for (const s of r.shelves) active(s.books).forEach((b, i) => assert.equal(b.position, i))
 })
-test('invalid backups fail before replacement', () => {
+void test('invalid backups fail before replacement', () => {
   for (const raw of [
     null,
     {},
@@ -100,7 +99,7 @@ test('invalid backups fail before replacement', () => {
   dup.libraryData.bookcases.push(dup.libraryData.bookcases[0])
   assert.throws(() => parseBackup(dup))
 })
-test('new guest and account workspaces start and stay empty', async (t) => {
+void test('new guest and account workspaces start and stay empty', async (t) => {
   const original = globalThis.indexedDB
   globalThis.indexedDB = new IDBFactory()
   t.after(() => {
@@ -130,7 +129,7 @@ function database(version: number) {
     req.onerror = () => reject(req.error)
   })
 }
-test('upgrading removes retired records, preserves React workspaces and rejects stale edits', async () => {
+void test('upgrading removes retired records, preserves React workspaces and rejects stale edits', async () => {
   const db = await database(3)
   const tx = db.transaction(['documents', 'settings', 'cover_assets'], 'readwrite')
   tx.objectStore('documents').put('old', 'library_document')
@@ -153,7 +152,7 @@ test('upgrading removes retired records, preserves React workspaces and rejects 
   for (const name of ['documents', 'settings', 'cover_assets']) {
     const keys = upgraded.transaction(name).objectStore(name).getAllKeys()
     await new Promise((resolve) => (keys.onsuccess = resolve))
-    assert.ok(keys.result.every((k) => String(k).includes('::react::')))
+    assert.ok(keys.result.every((k) => typeof k === 'string' && k.includes('::react::')))
   }
   upgraded.close()
   const guest = new Workspace('guest'),
@@ -178,7 +177,7 @@ test('upgrading removes retired records, preserves React workspaces and rejects 
   assert.equal(inventory((await drive.read()).doc).length, 0)
   await rememberAccount('guest')
 })
-test('cover cleanup distinguishes unused files and removes shared references without deleting books', () => {
+void test('cover cleanup distinguishes unused files and removes shared references without deleting books', () => {
   const lib = testLibrary()
   lib.images = { unused: 'a', shared: 'b' }
   const [a, b, c] = inventory(lib.doc)
@@ -195,7 +194,7 @@ test('cover cleanup distinguishes unused files and removes shared references wit
   assert.equal(c.book.coverAssetId, null)
   assert.equal(inventory(lib.doc).length, 15)
 })
-test('cover URL validation and download size limit', async (t) => {
+void test('cover URL validation and download size limit', async (t) => {
   const signal = new AbortController().signal
   for (const url of ['file:///private', 'javascript:alert(1)', 'https://user:pass@example.org']) {
     await assert.rejects(fetchCover(url, signal), /direct HTTP/)
@@ -206,52 +205,4 @@ test('cover URL validation and download size limit', async (t) => {
     return new Response(new Uint8Array(10 * 1024 * 1024 + 1))
   })
   await assert.rejects(fetchCover('https://example.org/large.jpg', signal), /10 MB/)
-})
-test('Google Drive uses the last valid backup when the current copy is invalid', async (t) => {
-  const docs: Record<string, string> = {
-    'bookshelf-backup.json': 'bad json',
-    'bookshelf-backup-prev.json': JSON.stringify(fixture()),
-    'settings.json': '{"displayMode":"spine"}',
-  }
-  t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => {
-    assert.equal((init.headers as Record<string, string>).Authorization, 'Bearer test')
-    const url = new URL(input),
-      name = url.searchParams.get('q')?.split("'")[1]
-    if (name) return Response.json({ files: docs[name] ? [{ id: name, name, version: '1' }] : [] })
-    return new Response(docs[url.pathname.split('/').at(-1)!])
-  })
-  const { lib, fallback } = await new Drive('test').restore()
-  assert.equal(fallback, true)
-  assert.equal(lib.settings.displayMode, 'spine')
-  assert.equal(inventory(lib.doc)[0].book.title, 'Árvore')
-})
-test('Drive backs up the previous file and checks for concurrent edits', async (t) => {
-  let version = 1
-  const writes: string[] = []
-  const sample = testLibrary()
-  const doc = JSON.stringify(sample.doc)
-  t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => {
-    const url = new URL(input),
-      name = url.searchParams.get('q')?.split("'")[1]
-    if (name) return Response.json({ files: [{ id: name, name, version: String(version) }] })
-    if (init.method === 'PATCH') {
-      writes.push(url.pathname.split('/').at(-1)!)
-      if (writes.length === 1) assert.equal(await (init.body as Blob).text(), doc)
-      return Response.json({})
-    }
-    return new Response(doc)
-  })
-  const drive = new Drive('test')
-  assert.equal(await drive.backup(sample, () => false), false)
-  assert.deepEqual(writes, [])
-  assert.equal(await drive.backup(sample, () => true), true)
-  assert.deepEqual(writes, ['bookshelf-backup-prev.json', 'settings.json', 'bookshelf-backup.json'])
-  await assert.rejects(
-    drive.backup(sample, () => {
-      version++
-      return true
-    }),
-    /changed/,
-  )
-  assert.equal(writes.filter((x) => x === 'bookshelf-backup.json').length, 1)
 })

@@ -1,6 +1,6 @@
 # Bookshelf
 
-Bookshelf is a personal library for physical books. The English web app uses React, TypeScript, Vite and IndexedDB. It works as a guest and can back up to Google Drive.
+Bookshelf is a personal library for physical books. The English web app uses React, TypeScript, Vite and IndexedDB. It starts empty, works offline and can sync directly with each reader’s Google Drive. No Bookshelf server account or NoX backend is required.
 
 ## Run locally
 
@@ -18,37 +18,45 @@ Open [Bookshelf](http://127.0.0.1:5173/). Every new workspace starts empty. Sele
 - Press `/` to search by title, author or ISBN. Select **Show on shelf** to locate the book.
 - Drag a book to another position, or select **Move** for precise placement across bookcases.
 - Use **Add book** for manual entry or an online ISBN lookup through Open Library. Use **Choose cover** for a local file or **Import from URL** for a direct image link. The image must be a JPEG, PNG, GIF, WebP or AVIF up to 10 MB. Remote servers must allow browser access via CORS. Saving the book stores a local copy for offline use.
-- **Library & backup → Manage covers** lists imported files, sizes and associated books. Delete individual covers or clear unused files in bulk. Deleting a file also removes its references from any books sharing it. This only affects the local workspace. Books without images use generated covers.
+- **Library & backup → Manage covers** lists imported files, sizes and associated books. Delete individual covers or clear unused files in bulk. Deleting a file also removes its references from any books sharing it. Removing a book’s cover also syncs that change when connected. Unused image files are cleaned up locally. Books without images use generated covers.
 - **Reading** shows books marked as in progress. Changing status keeps the physical book in place.
 
-## Local storage
+## Install on your phone
 
-Bookshelf uses IndexedDB (`bookshelf_app`, version 4). On first open, the upgrade removes retired client records and keeps existing React workspaces. This applies separately to each browser profile and origin, including protocol, hostname and port. Use **Library & backup** to transfer a library between origins. Exports include local images, notes, settings and soft-deleted records. Keep backups private.
+Use the production build at the root of an HTTPS site. Open it online once so Bookshelf can cache the app. In the menu, open **Library & backup → Install Bookshelf**. A browser that offers installation shows an **Install app** button here.
 
-Changes are saved locally. If another tab saves a newer version, reload before editing again. Importing replaces the active workspace after confirmation. Export a backup before clearing site data or changing devices.
+- On iPhone or iPad, open the site in Safari and select **Share → Add to Home Screen**.
+- On Android, open the browser menu and select **Install app** or **Add to Home screen**.
 
-## Optional Google Drive
+Launch from the Bookshelf icon for a standalone window. If the installed app starts with separate storage, connect the same Google account or import a local backup. Keep an export before removing the installation or clearing browser data.
 
-Set `VITE_GOOGLE_DRIVE_CLIENT_ID` in `.env.local` using the Google OAuth web client for Bookshelf. Enable the Drive API, register the exact web origin and restart Vite. Reuse the same OAuth project for access to previous app files. The browser requests the `drive.file` scope. Access tokens stay in memory.
+## Local storage and backups
 
-Use **Library & backup** to connect. Each account has a separate local workspace. Choose **Copy guest library here** or **Restore from Drive** as appropriate. Backup and restore are manual and replace the destination. Disconnect to return to the guest workspace. The Drive adapter uses the existing JSON and cover file names and keeps the previous library document. Multi-file uploads can be interrupted. Keep a local export before switching devices.
+Each browser profile and origin (protocol, hostname and port) has its own IndexedDB database. Each device has a guest library and a separate library for each Google account. Updates to the app keep the local data at the same origin. If another tab writes to the same library, reload before editing.
 
-## Checks and deployment
+Under **Library & backup**, **Export backup** saves a JSON file with the catalogue, notes, local images, settings and deletion records. Treat the file as private. **Import backup** asks for confirmation before replacing the active collection. In a connected library, that change also syncs. Export first, especially before changing hosts or devices.
+
+## Optional Google Drive sync
+
+1. Open **Library & backup → Connect Google Drive**. Choose your account. Bookshelf checks that account’s library when automatic sync is on.
+2. To include books you added before signing in, select **Merge guest library** and confirm. The original guest collection stays on this device.
+3. On another device, open the same deployment and connect the same account. Bookcases, shelves, books, reading status, notes and covers sync. Your theme and view stay local.
+4. Use **Sync now** to check immediately. The panel shows pending edits, last sync, connection problems and the **Sync automatically** switch. After Google access expires, choose **Reconnect to Google Drive**. Changes made offline remain on the device until sync succeeds.
+
+The latest edit wins for each book, shelf or bookcase, including moves and deletions. Separate books can change independently. Sync runs while the app is open. If you need to close it immediately after an edit, wait for **Synced** or use **Sync now**. For recovery, **Restore previous Drive backup** offers the preceding version of the catalogue after the first update. Disconnecting returns to guest mode and keeps the local account library.
+
+Bookshelf uses the private [Google Drive application data folder](https://developers.google.com/workspace/drive/api/guides/appdata). The previous experimental manual `drive.file` backups are separate. To migrate a test library, export its JSON while it is accessible, connect the new account and import the file into an empty library.
+
+## Host Bookshelf
+
+After the first image has been published, copy `compose.yaml` and `.env.example` to the host. For a fresh deployment run the following, filling in the optional public OAuth client ID before starting the container.
 
 ```sh
-npm test
-npm run build
-npm run test:browser
-npm run preview
+cp .env.example .env
+docker compose pull
+docker compose up -d
 ```
 
-The build includes strict TypeScript checks and generates the offline worker. Serve `dist/` at the site root over HTTPS or loopback. Let the first online visit finish caching the app before using it offline. Development mode runs without the worker.
+The default URL is [http://localhost:8080](http://localhost:8080). Put an HTTPS reverse proxy in front for mobile access. Set `GOOGLE_DRIVE_CLIENT_ID` in the host’s `.env` for Docker, or `VITE_GOOGLE_DRIVE_CLIENT_ID` in `.env.local` for Vite. Leaving it blank enables guest-only use. Never put a client secret in these variables.
 
-Browser tests use an installed Chrome with an isolated profile, test data imported after verifying an empty first launch and simulated ISBN and image responses. They also check continuous scrolling through 500 books at mobile width. Set `BOOKSHELF_SCREENSHOTS=1` to save screenshots in the ignored `AUDIT/react/` directory. Unit tests use fake IndexedDB and simulated Drive responses.
-
-## Project layout
-
-- `src/library.ts` defines the document, validation, shelf order and search.
-- `src/storage.ts` and `src/useLibrary.ts` manage local persistence. `src/drive.ts` handles Google Drive.
-- `src/App.tsx`, `Sidebar.tsx`, `Views.tsx`, `BookEditor.tsx` `CoverManager.tsx` and `Backup.tsx` implement the user flows.
-- `src/ui.tsx` centralizes icon selection, cover rendering and shared controls.
+See [Development and deployment](DEVELOPMENT.md) for Google Cloud setup, local Docker builds before the first release, checks, Git hooks and publishing to GHCR. See [Product and sync specification](project_specs.md) for the data model and conflict rules.
