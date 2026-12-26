@@ -1,8 +1,7 @@
+import { useSheet } from './useSheet'
 import {
   createContext,
   useContext,
-  useEffect,
-  useRef,
   useState,
   type CSSProperties,
   type ReactNode,
@@ -303,16 +302,10 @@ export function Drawer({
   close: () => void
   children: ReactNode
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const touch = useRef(0)
-  useEffect(() => {
-    const dialog = ref.current!
-    dialog.showModal()
-    return () => dialog.close()
-  }, [])
+  const { ref, heading, expanded, toggle } = useSheet(close)
   return (
     <dialog
-      className="drawer"
+      className={expanded ? 'drawer expanded' : 'drawer'}
       ref={ref}
       aria-label={title}
       onCancel={(e) => {
@@ -326,15 +319,18 @@ export function Drawer({
         }
       }}
     >
-      <div
-        className="drawerHead"
-        onTouchStart={(e) => (touch.current = e.touches[0].clientY)}
-        onTouchEnd={(e) => {
-          if (e.changedTouches[0].clientY - touch.current > 65) close()
-        }}
-      >
+      <div className="drawerHead">
         {back && <Tool icon="ArrowLeft" label="Back" onClick={back} />}
-        <h2>{title}</h2>
+        <h2 ref={heading} tabIndex={-1}>
+          {title}
+        </h2>
+        <button
+          type="button"
+          className="sheetGrip narrow"
+          aria-label={expanded ? 'Collapse panel' : 'Expand panel'}
+          aria-expanded={expanded}
+          onClick={toggle}
+        />
         <Tool icon="X" label="Close" onClick={close} />
       </div>
       {children}

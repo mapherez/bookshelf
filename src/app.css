@@ -39,8 +39,18 @@ body:has(dialog[open], .showNav) {
     top: 0;
     align-self: start;
     height: 100dvh;
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    touch-action: pan-y pinch-zoom;
+    outline: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    @container studio (min-width:660px) {
+      & .shell {
+        transition: grid-template-columns 220ms ease;
+      }
+    }
   }
   & .brandline {
     flex: none;
@@ -268,6 +278,9 @@ body:has(dialog[open], .showNav) {
     background: var(--bg);
     z-index: 2;
   }
+  & .drawerHead h2:focus {
+    outline: none;
+  }
   & .drawer :is(.actions, .readingState, .chosenBook, .artwell) {
     flex-shrink: 0;
   }
@@ -441,36 +454,90 @@ body:has(dialog[open], .showNav) {
     & .header {
       z-index: 2;
     }
-    & .showNav .navrail {
+    & .shell {
+      --reveal: 0;
+    }
+    & .shell.showNav {
+      --reveal: 1;
+    }
+    & .navrail {
       position: fixed;
       inset: 0 auto 0 0;
       z-index: 8;
+      visibility: hidden;
+      transform: translateX(calc((var(--reveal) - 1) * 100%));
+      padding-bottom: env(safe-area-inset-bottom);
     }
-    & .shell.showNav .dimmer {
+    & .shell:is(.showNav, .sliding) .navrail {
+      visibility: visible;
+    }
+    & .shell .dimmer {
       position: fixed;
       inset: 0;
       z-index: 6;
+      opacity: var(--reveal);
+      pointer-events: none;
+      touch-action: none;
+    }
+    & .shell.showNav .dimmer {
+      pointer-events: auto;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      & .shell:not(.sliding) .navrail {
+        transition: transform 230ms cubic-bezier(0.22, 0.75, 0.22, 1);
+      }
+      & .shell:not(.sliding, .showNav) .navrail {
+        transition:
+          transform 230ms cubic-bezier(0.22, 0.75, 0.22, 1),
+          visibility 0s 230ms;
+      }
+      & .shell:not(.sliding) .dimmer {
+        transition: opacity 230ms ease;
+      }
     }
     & .drawer {
       inset: auto 0 0;
       height: auto;
       max-height: 94dvh;
+      min-height: min(var(--stretch, 0px), 94dvh);
       padding-top: 0;
+    }
+    & .drawer:has(> .backup, > .addPane, > .editor) {
+      max-height: 78dvh;
+    }
+    & .drawer.expanded {
+      min-height: 94dvh;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      & .drawer:not(.dragging) {
+        transition:
+          min-height 210ms ease-out,
+          transform 180ms ease-out;
+      }
     }
     & .drawerHead {
       margin: 0;
       min-height: 60px;
       padding-top: 9px;
+      user-select: none;
+      -webkit-user-select: none;
     }
-    & .drawerHead:before {
-      content: '';
+    & .drawerHead .sheetGrip {
       position: absolute;
-      top: 7px;
-      left: calc(50% - 20px);
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 96px;
+      height: 28px;
+      align-items: flex-start;
+      padding-top: 8px;
+    }
+    & .sheetGrip:before {
+      content: '';
       width: 40px;
       height: 4px;
-      background: var(--line);
       border-radius: 2px;
+      background: color-mix(in srgb, var(--sub) 44%, var(--bg));
     }
     & .field :is(select, textarea) {
       font-size: 16px;

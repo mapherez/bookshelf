@@ -63,7 +63,7 @@ export async function testSync(browser, address, errors, shots) {
     const click = (name) => page.getByRole('button', { name, exact: true }).first().click()
     async function settings() {
       if (mobile) await click('Open menu')
-      await click('Library & backup')
+      await click('Settings')
     }
     const synced = () => page.locator('.syncCard strong').filter({ hasText: 'Synced' }).waitFor()
     await settings()

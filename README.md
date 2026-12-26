@@ -11,21 +11,22 @@ npm ci
 npm run dev
 ```
 
-Open [Bookshelf](http://127.0.0.1:5173/). Every new workspace starts empty. Select **New bookcase** to create your first bookcase or use **Library & backup → Import backup** to restore your own collection. Existing libraries stay intact across deployments.
+Open [Bookshelf](http://127.0.0.1:5173/). Every new workspace starts empty. Select **New bookcase** to create your first bookcase or use **Settings → Import backup** to restore your own collection. Existing libraries stay intact across deployments.
 
 - Use the plus next to **Bookcases** to create a bookcase and choose its icon. The extra menu beside its name lets you change its name or icon, add shelves or delete it.
 - Switch between **Covers** and **Spines** in **Shelves**, or use **Grid** and **List**. Grid and List scroll continuously and only mount artwork near the viewport. On a phone, swipe individual shelves sideways.
+- On a phone, swipe right from the left edge to open the menu and swipe left to dismiss it. In **Add book** and **Settings**, drag the top handle up to expand the panel or down to close it. Tap the handle to switch between sizes.
 - Press `/` to search by title, author or ISBN. Select **Show on shelf** to locate the book.
 - Drag a book to another position, or select **Move** for precise placement across bookcases.
 - In **Add book**, scan a barcode, type an ISBN or enter details manually. **Scan barcode** uses the camera after permission. Hold the full barcode horizontally inside the frame. The [ZXing reader](https://github.com/zxing-js/library) processes frames on your device. When online, Bookshelf looks up the ISBN and cover through Open Library. When offline, it keeps the ISBN for manual entry. Check the details and shelf before saving.
 - On a phone, [camera access](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia) requires HTTPS. If permission is blocked, allow camera access in the browser settings or type the ISBN instead.
 - Use **Choose cover** for a local file or **Import from URL** for a direct image link. The image must be a JPEG, PNG, GIF, WebP or AVIF up to 10 MB. Remote servers must allow browser access via CORS. Saving the book stores a local copy for offline use.
-- **Library & backup → Manage covers** lists imported files, sizes and associated books. Delete individual covers or clear unused files in bulk. Deleting a file also removes its references from any books sharing it. Removing a book’s cover also syncs that change when connected. Unused image files are cleaned up locally. Books without images use generated covers.
+- **Settings → Manage covers** lists imported files, sizes and associated books. Delete individual covers or clear unused files in bulk. Deleting a file also removes its references from any books sharing it. Removing a book’s cover also syncs that change when connected. Unused image files are cleaned up locally. Books without images use generated covers.
 - **Reading** shows books marked as in progress. Changing status keeps the physical book in place.
 
 ## Install on your phone
 
-Use the production build at the root of an HTTPS site. Open it online once so Bookshelf can cache the app. In the menu, open **Library & backup → Install Bookshelf**. A browser that offers installation shows an **Install app** button here.
+Use the production build at the root of an HTTPS site. Open it online once so Bookshelf can cache the app. In the menu, open **Settings → Install Bookshelf**. A browser that offers installation shows an **Install app** button here.
 
 - On iPhone or iPad, open the site in Safari and select **Share → Add to Home Screen**.
 - On Android, open the browser menu and select **Install app** or **Add to Home screen**.
@@ -36,11 +37,11 @@ Launch from the Bookshelf icon for a standalone window. If the installed app sta
 
 Each browser profile and origin (protocol, hostname and port) has its own IndexedDB database. Each device has a guest library and a separate library for each Google account. Updates to the app keep the local data at the same origin. If another tab writes to the same library, reload before editing.
 
-Under **Library & backup**, **Export backup** saves a JSON file with the catalogue, notes, local images, settings and deletion records. Treat the file as private. **Import backup** asks for confirmation before replacing the active collection. In a connected library, that change also syncs. Export first, especially before changing hosts or devices.
+Under **Settings**, **Export backup** saves a JSON file with the catalogue, notes, local images, settings and deletion records. Treat the file as private. **Import backup** asks for confirmation before replacing the active collection. In a connected library, that change also syncs. Export first, especially before changing hosts or devices.
 
 ## Optional Google Drive sync
 
-1. Open **Library & backup → Connect Google Drive**. Choose your account. Bookshelf checks that account’s library when automatic sync is on.
+1. Open **Settings → Connect Google Drive**. Choose your account. Bookshelf checks that account’s library when automatic sync is on.
 2. To include books you added before signing in, select **Merge guest library** and confirm. The original guest collection stays on this device.
 3. On another device, open the same deployment and connect the same account. Bookcases, shelves, books, reading status, notes and covers sync. Your theme and view stay local.
 4. Use **Sync now** to check immediately. The panel shows pending edits, last sync, connection problems and the **Sync automatically** switch. After Google access expires, choose **Reconnect to Google Drive**. Changes made offline remain on the device until sync succeeds.

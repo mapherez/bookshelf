@@ -1,3 +1,4 @@
+import { testGestures } from './gestures-browser.mjs'
 import { testScanner } from './scan-browser.mjs'
 import { testSync } from './drive-browser.mjs'
 import { testLibrary } from './testLibrary.ts'
@@ -56,7 +57,7 @@ try {
   const screen = async (width) => page.setViewportSize({ width, height: 844 })
   await page.goto(server.resolvedUrls.local[0])
   async function importTestLibrary(target, library) {
-    await target.getByRole('button', { name: 'Library & backup' }).click()
+    await target.getByRole('button', { name: 'Settings' }).click()
     target.once('dialog', (dialog) => dialog.accept())
     await target.locator('.backup input').setInputFiles({
       name: 'test.json',
@@ -212,7 +213,7 @@ try {
   await click('Reading')
   await shot('smallReading')
   await click('Open menu')
-  await click('Library & backup')
+  await click('Settings')
   await shot('backup')
   await click('Manage covers')
   await page.getByText('Unused cover', { exact: true }).waitFor()
@@ -225,7 +226,7 @@ try {
   const file = await (await downloaded).path()
   await click('Close')
   await click('Open menu')
-  await click('Library & backup')
+  await click('Settings')
   page.once('dialog', (d) => d.accept())
   await page.locator('.backup input').setInputFiles(file)
   await test('Living Room')
@@ -271,7 +272,7 @@ try {
   await page.reload()
   await page.locator('[title="URL Book — Someone"] img[src^="data:image/png"]').waitFor()
   await click('Open menu')
-  await click('Library & backup')
+  await click('Settings')
   await click('Manage covers')
   await shot('coverManager')
   assert.equal(await page.locator('.files .danger').count(), 0)
@@ -305,7 +306,7 @@ try {
     ]),
   )
   await click('Open menu')
-  await click('Library & backup')
+  await click('Settings')
   page.once('dialog', (d) => d.accept())
   await page.locator('.backup input').setInputFiles({
     name: '500.json',
@@ -346,8 +347,9 @@ try {
   await phone.getByRole('heading', { name: 'Create your first bookcase' }).waitFor()
   await tap('Open menu')
   await importTestLibrary(phone, testLibrary())
+  await testGestures(phone, tap, screenshots ? dir : null)
   await tap('Open menu')
-  await tap('Reading')
+  await phone.locator('.navrail').getByRole('button', { name: 'Reading', exact: true }).tap()
   await phone
     .locator('.feature')
     .dispatchEvent('touchstart', { touches: [{ identifier: 1, clientX: 240, clientY: 200 }] })

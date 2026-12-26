@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { swipeMenu, trackSwipe } from './swipe'
 import {
   active,
   bookcaseIcons,
@@ -31,7 +32,7 @@ const titles = {
   create: 'Add book',
   edit: 'Edit book',
   move: 'Move book',
-  backup: 'Library & backup',
+  backup: 'Settings',
   covers: 'Manage covers',
   newRoom: 'New bookcase',
   room: 'Manage bookcase',
@@ -116,8 +117,22 @@ function LibraryApp({
         : altView
   const dark = settings.theme === 'system' ? systemDark : settings.theme === 'dark'
   const peek = reading.find((x) => x.book.id === hero)?.book ?? reading[0]?.book
-  const folded = settings.collapsed && !nav
   const [small, setSmall] = useState(window.innerWidth < 660)
+  const folded = !!settings.collapsed && !small
+  const shell = useRef<HTMLDivElement>(null)
+  const fold = useEffectEvent((collapsed: boolean) => {
+    if (collapsed !== folded) void prefs({ collapsed })
+  })
+  useEffect(() => {
+    const rail = menu.current
+    if (panel || !shell.current || !rail) return
+    if (small) return swipeMenu(shell.current, rail, nav, setNav)
+    return trackSwipe(rail, 'x', () => ({
+      end(dx) {
+        if (Math.abs(dx) > 40) fold(dx < 0)
+      },
+    }))
+  }, [nav, small, panel])
   useEffect(() => {
     const themeChange = () => setDark(media.matches)
     function resize() {
@@ -157,8 +172,8 @@ function LibraryApp({
     return () => window.removeEventListener('keydown', key)
   }, [panel])
   useEffect(() => {
-    if (nav) menu.current?.querySelector<HTMLButtonElement>('.narrow button')?.focus()
-    if (search) input.current?.focus()
+    if (nav) menu.current?.focus({ preventScroll: true })
+    else if (search) input.current?.focus()
   }, [nav, search])
   useEffect(() => {
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
@@ -474,9 +489,10 @@ function LibraryApp({
     <Images.Provider value={library.images}>
       <div className="app">
         <div className="frame">
-          <div className={'shell' + (folded ? ' fold' : '') + (nav ? ' showNav' : '')}>
+          <div ref={shell} className={'shell' + (folded ? ' fold' : '') + (nav ? ' showNav' : '')}>
             <Sidebar
               menu={menu}
+              hidden={small && !nav}
               syncState={store.account === 'guest' ? undefined : sync.state}
               rooms={rooms}
               selected={room?.id}
@@ -484,7 +500,7 @@ function LibraryApp({
               peek={view === 'reading' ? undefined : peek}
               scope={scope}
               hasQuery={hasQuery}
-              folded={!!folded}
+              folded={folded}
               go={go}
               collapse={() => prefs({ collapsed: !folded })}
               dismiss={() => setNav(false)}
@@ -493,11 +509,17 @@ function LibraryApp({
                 setPanel(p)
               }}
             />
-            {nav && <div className="dimmer" onClick={() => setNav(false)} />}
+            {small && <div className="dimmer" aria-hidden="true" onClick={() => setNav(false)} />}
             <div className="work" inert={nav && small}>
               <header className={'header' + (search || hasQuery ? ' finding' : '')}>
                 <span className="hamb narrow">
-                  <Tool icon="Menu" label="Open menu" onClick={() => setNav(true)} />
+                  <Tool
+                    icon="Menu"
+                    label="Open menu"
+                    aria-controls="library-menu"
+                    aria-expanded={nav}
+                    onClick={() => setNav(true)}
+                  />
                 </span>
                 <Brand />
                 <div className="find">

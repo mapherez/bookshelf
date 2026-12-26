@@ -5,6 +5,7 @@ export type Scope = 'room' | 'All books' | Status
 type Props = {
   syncState?: string
   menu: Ref<HTMLElement>
+  hidden: boolean
   rooms: Bookcase[]
   selected?: string
   books: Located[]
@@ -19,6 +20,7 @@ type Props = {
 }
 export function Sidebar({
   menu,
+  hidden,
   syncState,
   rooms,
   selected,
@@ -54,7 +56,14 @@ export function Sidebar({
   )
 
   return (
-    <aside className="navrail" aria-label="Library navigation" ref={menu}>
+    <aside
+      className="navrail"
+      id="library-menu"
+      aria-label="Library navigation"
+      ref={menu}
+      inert={hidden}
+      tabIndex={-1}
+    >
       <div className="brandline">
         <Brand />
         <span className="wide">
@@ -133,14 +142,14 @@ export function Sidebar({
       )}
       <button
         className="navitem backupLink"
-        title="Library & backup"
-        aria-label="Library & backup"
+        title="Settings"
+        aria-label="Settings"
         onClick={() => {
           panel('backup')
         }}
       >
         <Icon name="Settings" />
-        <span className="navname">Library &amp; backup</span>
+        <span className="navname">Settings</span>
       </button>
     </aside>
   )
