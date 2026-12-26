@@ -1,4 +1,0 @@
-enum LibraryDisplayMode {
-  cover,
-  spine,
-}

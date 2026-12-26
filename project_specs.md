@@ -2,7 +2,7 @@
 
 ## Product Goal
 
-Bookshelf is a Flutter app for managing the physical location of books in a personal library.
+Bookshelf manages the physical location of books in a personal library. The active web client uses React and TypeScript. The current priority is offline reliability. Multi-device sync and a possible Nox backend integration are future work. The cloud sections below describe the original roadmap. See [README.md](README.md) for the current implementation.
 
 The app mirrors real storage:
 
@@ -87,31 +87,11 @@ Cloud does **not** replace local persistence.
 
 ## Current Implementation State
 
-Implemented:
-
-- bookcase CRUD
-- shelf add, remove, and reorder
-- book add, edit, remove, and reorder
-- drag and drop inside shelves
-- drag and drop between shelves
-- move book between shelves
-- global search
-- cover and spine visual modes
-- independent `List / Cover / Spine` modes inside the bookcase detail screen
-- local persistence on Web and native targets
-- dedicated app settings persistence on Web and native targets
-- sync metadata model
-- fake remote sync provider
-- basic conflict detection and resolution simulation
-
-Not implemented yet:
-
-- Google account connection on Web
-- direct Google Drive backup and sync
-- guest vs connected-user local namespace separation
-- cloud backup for covers
-- previous-backup safety copy
-- Apple/iCloud integration
+- Bookcases with selectable icons, ordered shelves and precise book positions
+- Shelf view with covers or spines, continuous grid and list views, search and reading status
+- IndexedDB storage for local workspaces, settings and cover files
+- Offline production build with manual JSON export and import
+- Optional manual Google Drive backup and restore, pending live account validation
 
 ---
 
@@ -210,10 +190,6 @@ This is required so that:
 - guest data remains available after logout
 - connected-user data is hidden while disconnected
 - reconnecting the same Google account restores that user's local workspace
-
-### Native
-
-Native scaffolding can remain in the repo, but it is not the current delivery focus.
 
 ---
 
@@ -328,17 +304,7 @@ The fake remote layer should eventually be replaced by a direct Google Drive-bac
 
 ## Cover Images
 
-### Current state
-
-Local cover handling exists, but cloud backup for covers is not part of the first Google Drive milestone.
-
-### Planned direction
-
-After JSON backup works reliably:
-
-- keep cover storage abstracted behind a dedicated service
-- add cloud backup for cover assets
-- decide final asset layout under the remote `covers/` area
+Local files, direct image URLs and ISBN lookup results use the same local cover store. Imported files are available offline after saving. Each book can reference a cover by asset ID. The cover manager distinguishes files in use from files with no active references. Removing a local cover resets affected books to generated artwork.
 
 ---
 
@@ -433,4 +399,4 @@ These are intentionally out of scope for now:
 - background sync as a launch requirement
 - desktop product support
 
-The current focus is a clean, local-first Web app with direct Google Drive backup and sync.
+The current focus is a reliable offline web app.

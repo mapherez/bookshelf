@@ -1,287 +1,54 @@
 # Bookshelf
 
-Flutter app to manage a personal physical library on the Web with a local-first architecture and direct cloud-drive backup and sync.
+Bookshelf is a personal library for physical books. The English web app uses React, TypeScript, Vite and IndexedDB. It works as a guest and can back up to Google Drive.
 
----
+## Run locally
 
-## Current Product Direction
+Use Node.js 22.18 or newer and npm. Run these commands in the repository root.
 
-The active product target is now:
-
-- **Web first**
-- **Guest mode by default**
-- **Local/offline-first usage**
-- **Optional Google Drive connection for backup and sync**
-- **Apple/iCloud later, after the Google flow is stable**
-
-The app is intentionally being kept simple:
-
-- no backend service
-- no Firebase / Supabase / custom server
-- no cloud database as the runtime source of truth
-- Google Drive is used only as the user's own backup and sync target
-
----
-
-## Current Status
-
-The project already includes:
-
-- Bookcase CRUD
-- Shelf add/remove/reorder
-- Book add/edit/remove/reorder
-- Drag and drop within shelves and between shelves
-- Global search by title and author
-- Cover and spine display modes
-- Independent `List / Cover / Spine` modes inside the bookcase details screen
-- Local persistence on Web and native targets
-- Dedicated app settings persistence on Web and native targets
-- Sync metadata and a fake remote sync simulator for architecture validation
-
-The project does **not** yet include:
-
-- Real Google Drive sync
-- Real Apple/iCloud sync
-- Google account connection flow on Web
-- Guest vs connected-user local storage separation on Web
-- Production-ready cover backup and sync to cloud
-
----
-
-## Platforms
-
-- **Web:** supported and the active target product
-- **Android:** can still be used for testing, but is not the current focus
-- **iOS:** deferred for now
-- **Desktop:** not a target product, even if Flutter scaffolding exists
-
----
-
-## Tech Stack
-
-- **Framework:** Flutter
-- **Language:** Dart
-- **Web local storage:** IndexedDB via `idb_shim`
-- **Native local storage:** local JSON file via `path_provider`
-- **Architecture:** local-first with sync-ready document envelope
-
----
-
-## Architecture
-
-### Local-first
-
-The app always works from **local data**.
-
-Cloud is treated as a **backup and sync target**, not as the runtime source of truth.
-
-That means:
-
-- the UI reads local data
-- edits are written locally first
-- cloud sync is explicit and secondary
-- the app remains usable offline
-
-### Guest mode first
-
-The default user experience is:
-
-- open the app as a guest
-- start adding bookcases, shelves and books locally
-- optionally connect a Google account later
-
-When a user disconnects Google, the app returns to guest mode and shows only guest data.
-
-### Direct Drive sync
-
-The current product direction is to sync directly to the user's own cloud drive:
-
-- **Google Drive** on Web first
-- **iCloud / Apple** later
-
-This is **not** a backend-driven architecture.
-
-The goal is a simple app that uploads and downloads its own backup files and restores local state from them when the user chooses to sync.
-
----
-
-## Local Data Model
-
-### Library document
-
-The app stores a full document envelope:
-
-```json
-{
-  "schemaVersion": 1,
-  "libraryData": {
-    "bookcases": []
-  },
-  "syncMetadata": {
-    "deviceId": "device-123",
-    "lastLocalChangeAt": "2026-03-11T12:00:00.000Z",
-    "lastSuccessfulSyncAt": null,
-    "lastKnownRemoteRevision": null,
-    "syncStatus": "pending",
-    "pendingChanges": 3,
-    "autoSyncEnabled": false
-  }
-}
+```sh
+npm ci
+npm run dev
 ```
 
-### Settings document
+Open [Bookshelf](http://127.0.0.1:5173/). Every new workspace starts empty. Select **New bookcase** to create your first bookcase or use **Library & backup → Import backup** to restore your own collection. Existing libraries stay intact across deployments.
 
-The app already persists a dedicated settings document, separate from the main library document.
+- Use the plus next to **Bookcases** to create a bookcase and choose its icon. The extra menu beside its name lets you change its name or icon, add shelves or delete it.
+- Switch between **Covers** and **Spines** in **Shelves**, or use **Grid** and **List**. Grid and List scroll continuously and only mount artwork near the viewport. On a phone, swipe individual shelves sideways.
+- Press `/` to search by title, author or ISBN. Select **Show on shelf** to locate the book.
+- Drag a book to another position, or select **Move** for precise placement across bookcases.
+- Use **Add book** for manual entry or an online ISBN lookup through Open Library. Use **Choose cover** for a local file or **Import from URL** for a direct image link. The image must be a JPEG, PNG, GIF, WebP or AVIF up to 10 MB. Remote servers must allow browser access via CORS. Saving the book stores a local copy for offline use.
+- **Library & backup → Manage covers** lists imported files, sizes and associated books. Delete individual covers or clear unused files in bulk. Deleting a file also removes its references from any books sharing it. This only affects the local workspace. Books without images use generated covers.
+- **Reading** shows books marked as in progress. Changing status keeps the physical book in place.
 
-This keeps:
+## Local storage
 
-- library content in `bookshelf-backup.json`
-- app preferences in local settings storage today, and later in remote `settings.json`
+Bookshelf uses IndexedDB (`bookshelf_app`, version 4). On first open, the upgrade removes retired client records and keeps existing React workspaces. This applies separately to each browser profile and origin, including protocol, hostname and port. Use **Library & backup** to transfer a library between origins. Exports include local images, notes, settings and soft-deleted records. Keep backups private.
 
----
+Changes are saved locally. If another tab saves a newer version, reload before editing again. Importing replaces the active workspace after confirmation. Export a backup before clearing site data or changing devices.
 
-## Planned Cloud Backup Layout
+## Optional Google Drive
 
-For Google Drive sync, the intended remote layout is:
+Set `VITE_GOOGLE_DRIVE_CLIENT_ID` in `.env.local` using the Google OAuth web client for Bookshelf. Enable the Drive API, register the exact web origin and restart Vite. Reuse the same OAuth project for access to previous app files. The browser requests the `drive.file` scope. Access tokens stay in memory.
 
-- `bookshelf-backup.json` -> main library backup
-- `settings.json` -> app settings backup
-- `bookshelf-backup-prev.json` -> deferred safety copy of the previous backup
-- `covers/` -> deferred cover-image backup area
+Use **Library & backup** to connect. Each account has a separate local workspace. Choose **Copy guest library here** or **Restore from Drive** as appropriate. Backup and restore are manual and replace the destination. Disconnect to return to the guest workspace. The Drive adapter uses the existing JSON and cover file names and keeps the previous library document. Multi-file uploads can be interrupted. Keep a local export before switching devices.
 
-Initial implementation should focus first on:
+## Checks and deployment
 
-1. `bookshelf-backup.json`
-2. `settings.json`
-
-Then later add:
-
-3. `bookshelf-backup-prev.json`
-4. `covers/`
-
----
-
-## User Flows
-
-### Guest user
-
-- works fully offline
-- edits local data only
-- does not need an account
-
-### Connect Google
-
-After a successful Google connection:
-
-- if no remote backup exists and local guest data exists, the app asks whether to upload the current local data
-- if a remote backup exists, the app offers to load the cloud data into the connected user workspace
-- guest data remains preserved locally and separate from connected-user data
-
-### Disconnect Google
-
-- returns the app to guest mode
-- connected-user data is not shown while disconnected
-- guest data becomes visible again if it exists
-
----
-
-## Current Project Structure
-
-```text
-lib/
-  app/
-    app.dart
-  core/
-    models/
-    services/
-  features/
-    home/presentation/
-    bookcase/presentation/
-  main.dart
+```sh
+npm test
+npm run build
+npm run test:browser
+npm run preview
 ```
 
-Important files:
+The build includes strict TypeScript checks and generates the offline worker. Serve `dist/` at the site root over HTTPS or loopback. Let the first online visit finish caching the app before using it offline. Development mode runs without the worker.
 
-- `lib/core/models/library_document.dart`
-- `lib/core/models/sync_metadata.dart`
-- `lib/core/models/app_settings.dart`
-- `lib/core/services/library_repository.dart`
-- `lib/core/services/web_library_repository.dart`
-- `lib/core/services/web_app_settings_repository.dart`
-- `lib/core/services/file_library_repository.dart`
-- `lib/core/services/file_app_settings_repository.dart`
-- `lib/core/services/sync_engine.dart`
+Browser tests use an installed Chrome with an isolated profile, test data imported after verifying an empty first launch and simulated ISBN and image responses. They also check continuous scrolling through 500 books at mobile width. Set `BOOKSHELF_SCREENSHOTS=1` to save screenshots in the ignored `AUDIT/react/` directory. Unit tests use fake IndexedDB and simulated Drive responses.
 
----
+## Project layout
 
-## Running the App
-
-### Install dependencies
-
-```bash
-flutter pub get
-```
-
-### Run on Chrome
-
-```bash
-flutter run -d chrome
-```
-
-### Run tests
-
-```bash
-flutter test
-```
-
----
-
-## Current UX Features
-
-### Home
-
-- View all bookcases
-- Create, rename and soft-delete bookcases
-- Search books globally
-- Switch visual mode between cover and spine
-- View sync state and simulate remote sync scenarios
-
-### Bookcase Details
-
-- Add and remove shelves
-- Add, edit and remove books
-- Reorder shelves
-- Reorder books
-- Drag books within shelves and between shelves
-- Switch independently between `List`, `Cover` and `Spine`
-
----
-
-## Next Priorities
-
-Recommended next work items, in order:
-
-1. Split guest local storage from connected-user local storage on Web.
-   This is the foundation for correct login and logout behavior and must land before real Google integration.
-2. Add Google account connection on Web.
-   The app needs explicit connected and disconnected account state before Drive sync can be real.
-3. Replace the fake remote layer with direct Google Drive backup and sync.
-   Keep V1 focused on explicit backup and restore, not complex automatic merging.
-4. Sync the two core files first: `bookshelf-backup.json` and `settings.json`.
-   These are the minimum files needed for a usable cloud-backed Web release.
-5. Implement the connect and disconnect decision flows in the UI.
-   On connect, the app should offer upload-local or load-cloud when appropriate; on disconnect, it should return to guest data cleanly.
-6. Add `bookshelf-backup-prev.json` safety handling.
-   This is the first hardening step after basic Drive backup and restore works.
-7. Add cloud backup for cover images.
-   This should come after JSON backup is reliable.
-8. Expand tests around namespace switching, sync correctness, and recovery flows.
-   This is required before calling the Web-first Google Drive flow complete.
-
----
-
-## Notes
-
-- The project is being validated primarily on **Web**
-- Some simulated sync behaviours are intentionally artificial for testing architecture
-- The fake remote layer is temporary and will be replaced by direct drive sync, not by a backend service
+- `src/library.ts` defines the document, validation, shelf order and search.
+- `src/storage.ts` and `src/useLibrary.ts` manage local persistence. `src/drive.ts` handles Google Drive.
+- `src/App.tsx`, `Sidebar.tsx`, `Views.tsx`, `BookEditor.tsx` `CoverManager.tsx` and `Backup.tsx` implement the user flows.
+- `src/ui.tsx` centralizes icon selection, cover rendering and shared controls.
